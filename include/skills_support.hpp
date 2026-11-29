@@ -1123,10 +1123,36 @@ inline double goalAngle(dr4b::Goal g, int units, int slot = -1) {
 inline void liftForGoal(dr4b::Goal g, int units, int slot = -1) {
     if (holding) dr4b::to(goalAngle(g, units, slot));
 }
+// ---- Seat and reset (29 Nov), OFF. One switch per Goal, in skills::onGoal order: Short (24,96), Alliance (24,48),
+// Tall (72,72), second Alliance (48,24). With a switch on, every placement on that Goal drives in until the base is
+// pressed into the aligner (kSeatPressIn past the seat), and goalReset() then writes the robot's position from the
+// Goal: kGoalMinIn from its centre, on the line the robot faces. The heading is kept. It fixes both directions at once,
+// which the one tracking wheel cannot do by itself.
+// What it costs: the robot normally stops 0.4 to 0.5 in before the seat on low stacks, so seated their Pins drop that
+// far past the post. Only right if the Goal does not move when pushed and kGoalMinIn is the MEASURED seat.
+// Try it on one Goal first and watch the [goal reset] lines. The simulator cannot show the gain (its odometry is
+// already within 0.16 in and its aligner does not centre the robot).
+inline bool kSeatAndReset[4] = {false, false, false, false};
+inline double kSeatPressIn = 0.2;       // aim this far past the seat so the base is really pressed in
+inline double kGoalResetMaxIn = 1.5;    // a bigger jump than this is refused: the robot was not seated, or not at this Goal
+// Call after the drive in, before the aim and the release. (gx, gy) is the Goal centre, field in.
+inline void goalReset(float gx, float gy, dr4b::Goal g, int slot = -1) {
+    if (!kSeatAndReset[slot < 0 ? g : slot] || !holding) return;
+    const arc::Pose p = chassis.getPose();               // heading in deg, 0 = +y, clockwise
+    const double th = p.theta * M_PI / 180.0;
+    const double dx = gx - kGoalMinIn * std::sin(th) - p.x, dy = gy - kGoalMinIn * std::cos(th) - p.y;   // aligner on the FRONT: minus
+    if (!std::isfinite(dx) || !std::isfinite(dy) || std::hypot(dx, dy) > kGoalResetMaxIn) {
+        std::printf("[t %5.2f] [goal reset] REFUSED, would move the pose %.2f in\n", elapsedMs() / 1000.0, std::hypot(dx, dy));
+        return;
+    }
+    arc::nudgePose(dx, dy);
+    std::printf("[t %5.2f] [goal reset] pose moved dx %.2f dy %.2f\n", elapsedMs() / 1000.0, dx, dy);
+}
 // How far from the Goal centre the robot origin stops for this release
 inline float goalStopIn(dr4b::Goal g, int units, int slot = -1) {
     const double a = goalAngle(g, units, slot);
     if (!holding || std::isnan(a)) return static_cast<float>(kEmptyStopIn);
+    if (kSeatAndReset[slot < 0 ? g : slot]) return static_cast<float>(kGoalMinIn - kSeatPressIn);   // press the base into the aligner
     return static_cast<float>(std::max(kGoalMinIn, kClawReachIn + kPlaceCarryIn - dr4b::clawBackIn(a)));
 }
 inline void releaseOn(dr4b::Goal g, int units, int slot = -1) {

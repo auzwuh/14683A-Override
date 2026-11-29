@@ -22,6 +22,7 @@ void skillsDr4b() {
     skills::liftForGoal(dr4b::kShortGoal, 1);
     chassis.turnToPoint(23.40f, 46.80f, {.timeout = 692, .velocityExit = 90.0f, .errorExit = 5.0f, .settleTimeMs = 0});
     skills::reachTo(23.40f, 46.80f, skills::goalStopIn(dr4b::kShortGoal, 1), 855);
+    skills::goalReset(23.40f, 46.80f, dr4b::kShortGoal);
     skills::aimAt(23.40f, 46.80f);
     dr4b::waitSettled(700);
     skills::releaseOn(dr4b::kShortGoal, 1);
@@ -47,6 +48,7 @@ void skillsDr4b() {
     skills::reachTo(23.40f, 46.80f, skills::goalStopIn(dr4b::kShortGoal, 2) + 4.0f, 1448, false, true);
     skills::liftGate(700);
     skills::reachTo(23.40f, 46.80f, skills::goalStopIn(dr4b::kShortGoal, 2), 700);
+    skills::goalReset(23.40f, 46.80f, dr4b::kShortGoal);
     skills::aimAt(23.40f, 46.80f);
     localizer.applyImmediateCorrectionAuto();
     dr4b::waitSettled(700);
@@ -71,6 +73,7 @@ void skillsDr4b() {
     skills::reachTo(23.40f, 46.80f, skills::goalStopIn(dr4b::kShortGoal, 2) + 4.0f, 1450, false, true);
     skills::liftGate(700);
     skills::reachTo(23.40f, 46.80f, skills::goalStopIn(dr4b::kShortGoal, 2), 700);
+    skills::goalReset(23.40f, 46.80f, dr4b::kShortGoal);
     skills::aimAt(23.40f, 46.80f);
     localizer.applyImmediateCorrectionAuto();
     dr4b::waitSettled(700);
@@ -95,6 +98,7 @@ void skillsDr4b() {
     skills::reachTo(23.40f, 46.80f, skills::goalStopIn(dr4b::kShortGoal, 2) + 4.0f, 1459, false, true);
     skills::liftGate(700);
     skills::reachTo(23.40f, 46.80f, skills::goalStopIn(dr4b::kShortGoal, 2), 700);
+    skills::goalReset(23.40f, 46.80f, dr4b::kShortGoal);
     skills::aimAt(23.40f, 46.80f);
     localizer.applyImmediateCorrectionAuto();
     dr4b::waitSettled(700);
@@ -129,6 +133,7 @@ void skillsDr4b() {
     chassis.waitUntilDone();
     chassis.turnToPoint(-23.40f, 46.80f, {.timeout = 899, .velocityExit = 90.0f, .errorExit = 5.0f, .settleTimeMs = 0});
     skills::reachTo(-23.40f, 46.80f, skills::goalStopIn(dr4b::kAllianceGoal, 1), 1100);
+    skills::goalReset(-23.40f, 46.80f, dr4b::kAllianceGoal);
     skills::aimAt(-23.40f, 46.80f);
     localizer.applyImmediateCorrectionAuto();
     dr4b::waitSettled(700);
@@ -149,6 +154,7 @@ void skillsDr4b() {
     skills::liftForGoal(dr4b::kAllianceGoal, 2);
     chassis.turnToPoint(-23.40f, 46.80f, {.timeout = 1101, .velocityExit = 90.0f, .errorExit = 5.0f, .settleTimeMs = 0});
     skills::reachTo(-23.40f, 46.80f, skills::goalStopIn(dr4b::kAllianceGoal, 2), 911);
+    skills::goalReset(-23.40f, 46.80f, dr4b::kAllianceGoal);
     skills::aimAt(-23.40f, 46.80f);
     dr4b::waitSettled(700);
     skills::releaseOn(dr4b::kAllianceGoal, 2);
@@ -169,6 +175,7 @@ void skillsDr4b() {
     skills::liftForGoal(dr4b::kAllianceGoal, 2);
     chassis.turnToPoint(-23.40f, 46.80f, {.timeout = 1099, .velocityExit = 90.0f, .errorExit = 5.0f, .settleTimeMs = 0});
     skills::reachTo(-23.40f, 46.80f, skills::goalStopIn(dr4b::kAllianceGoal, 2), 911);
+    skills::goalReset(-23.40f, 46.80f, dr4b::kAllianceGoal);
     skills::aimAt(-23.40f, 46.80f);
     dr4b::waitSettled(700);
     skills::releaseOn(dr4b::kAllianceGoal, 2);
@@ -194,6 +201,7 @@ void skillsDr4b() {
     skills::reachTo(-23.40f, 46.80f, skills::goalStopIn(dr4b::kAllianceGoal, 2) + 4.0f, 1455, false, true);
     skills::liftGate(700);
     skills::reachTo(-23.40f, 46.80f, skills::goalStopIn(dr4b::kAllianceGoal, 2), 700);
+    skills::goalReset(-23.40f, 46.80f, dr4b::kAllianceGoal);
     skills::aimAt(-23.40f, 46.80f);
     localizer.applyImmediateCorrectionAuto();
     dr4b::waitSettled(700);
@@ -217,6 +225,7 @@ void skillsDr4b() {
     chassis.turnToPoint(-46.80f, 23.40f, {.timeout = 1200, .velocityExit = 90.0f, .errorExit = 5.0f, .settleTimeMs = 0});
     skills::liftForGoal(dr4b::kAllianceGoal, 1, 3);
     skills::reachTo(-46.80f, 23.40f, skills::goalStopIn(dr4b::kAllianceGoal, 1, 3), 1175);
+    skills::goalReset(-46.80f, 23.40f, dr4b::kAllianceGoal, 3);
     skills::aimAt(-46.80f, 23.40f);
     dr4b::waitSettled(700);
     skills::releaseOn(dr4b::kAllianceGoal, 1, 3);
@@ -246,6 +255,7 @@ void skillsDr4b() {
     skills::liftForGoal(dr4b::kTallGoal, 1);
     chassis.waitUntilDone();
     skills::reachTo(0.00f, 0.00f, skills::goalStopIn(dr4b::kTallGoal, 1), 2393);
+    skills::goalReset(0.00f, 0.00f, dr4b::kTallGoal);
     skills::aimAt(0.00f, 0.00f, 1.5);
     dr4b::waitSettled(700);
     skills::releaseOn(dr4b::kTallGoal, 1);
@@ -268,6 +278,7 @@ void skillsDr4b() {
     skills::liftForGoal(dr4b::kTallGoal, 2);
     chassis.turnToPoint(0.00f, 0.00f, {.timeout = 953, .velocityExit = 90.0f, .errorExit = 5.0f, .settleTimeMs = 0});
     skills::reachTo(0.00f, 0.00f, skills::goalStopIn(dr4b::kTallGoal, 2), 1022);
+    skills::goalReset(0.00f, 0.00f, dr4b::kTallGoal);
     skills::aimAt(0.00f, 0.00f);
     dr4b::waitSettled(700);
     skills::releaseOn(dr4b::kTallGoal, 2);
@@ -298,6 +309,7 @@ void skillsDr4b() {
     skills::liftForGoal(dr4b::kTallGoal, 2);
     chassis.turnToPoint(0.00f, 0.00f, {.timeout = 1069, .velocityExit = 90.0f, .errorExit = 5.0f, .settleTimeMs = 0});
     skills::reachTo(0.00f, 0.00f, skills::goalStopIn(dr4b::kTallGoal, 2), 931);
+    skills::goalReset(0.00f, 0.00f, dr4b::kTallGoal);
     skills::aimAt(0.00f, 0.00f);
     dr4b::waitSettled(700);
     skills::releaseOn(dr4b::kTallGoal, 2);
@@ -317,6 +329,7 @@ void skillsDr4b() {
     skills::liftForGoal(dr4b::kTallGoal, 2);
     chassis.turnToPoint(0.00f, 0.00f, {.timeout = 1086, .velocityExit = 90.0f, .errorExit = 5.0f, .settleTimeMs = 0});
     skills::reachTo(0.00f, 0.00f, skills::goalStopIn(dr4b::kTallGoal, 2), 925);
+    skills::goalReset(0.00f, 0.00f, dr4b::kTallGoal);
     skills::aimAt(0.00f, 0.00f);
     dr4b::waitSettled(700);
     skills::releaseOn(dr4b::kTallGoal, 2);
@@ -339,6 +352,7 @@ void skillsDr4b() {
     skills::liftForGoal(dr4b::kTallGoal, 2);
     chassis.turnToPoint(0.00f, 0.00f, {.timeout = 1181, .velocityExit = 90.0f, .errorExit = 5.0f, .settleTimeMs = 0});
     skills::reachTo(0.00f, 0.00f, skills::goalStopIn(dr4b::kTallGoal, 2), 1220);
+    skills::goalReset(0.00f, 0.00f, dr4b::kTallGoal);
     skills::aimAt(0.00f, 0.00f);
     dr4b::waitSettled(700);
     skills::releaseOn(dr4b::kTallGoal, 2);
@@ -360,6 +374,7 @@ void skillsDr4b() {
     skills::liftForGoal(dr4b::kTallGoal, 2);
     chassis.turnToPoint(0.00f, 0.00f, {.timeout = 1233, .velocityExit = 90.0f, .errorExit = 5.0f, .settleTimeMs = 0});
     skills::reachTo(0.00f, 0.00f, skills::goalStopIn(dr4b::kTallGoal, 2), 2318);
+    skills::goalReset(0.00f, 0.00f, dr4b::kTallGoal);
     skills::aimAt(0.00f, 0.00f);
     dr4b::waitSettled(700);
     skills::releaseOn(dr4b::kTallGoal, 2);

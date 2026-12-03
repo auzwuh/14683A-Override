@@ -1292,7 +1292,7 @@ void worldStep(uint64_t t) {
                 // What the string has to supply for the lift to move like that. A string cannot push: if this is
                 // negative the motors are unwinding faster than the lift comes down (or the bands hold it up).
                 const double tension = Jl * (w - lift.w) / dt + load + (w < 0 ? -truth.liftFricNm : w > 0 ? truth.liftFricNm : 0.0);
-                if (tension < 0 && lift.a > 0 && opt.rigidString == 0) { /* only with --rigid-string 0: a string in place of the link */ lift.slack = true; lift.ca = lift.a; lift.cw = lift.w; }
+                if (tension < 0 && lift.a > 0 && opt.rigidString != 1) { /* a string (3 Dec). --rigid-string 1 puts the rigid link back */ lift.slack = true; lift.ca = lift.a; lift.cw = lift.w; }
                 else { lift.w = w; lift.a += w * dt; stops(); }
             }
         }

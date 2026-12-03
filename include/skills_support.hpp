@@ -73,9 +73,9 @@ inline bool kUseMotorEncoders = true;
 // through the link, see crankTurnForLift() below.
 inline double kMotorDegPerLiftDeg = 4.0;
 // LIFT LIMITS, in lift MOTOR degrees, zeroed with the lift resting on its stop. The driver
-// soft stops and every auton target stay inside them. With the 6.0 in link the crank runs out of
-// travel at 394 motor deg (stage 1 65 deg above level), so the top limit is a little under that.
-inline double kBottomMotorDeg = 0.0, kTopMotorDeg = 388.0;
+// soft stops and every auton target stay inside them. With the 5.918 in string the crank runs out of
+// travel at 422 motor deg (stage 1 65 deg above level), so the top limit is a little under that.
+inline double kBottomMotorDeg = 0.0, kTopMotorDeg = 412.0;
 // The 17 Nov height table (motor deg -> height: 0 3.2, 80 11.5, 160 20.2, 240 28.3, 320 34.9, 400 39.3,
 // 412 39.7 in) is no longer used. It was for the lift before the hard stop and the link. Goal
 // levels now come from the linkage and the link geometry below, or from a measured kLiftTable.
@@ -99,8 +99,9 @@ inline double kTall[5] = {NAN, NAN, NAN, NAN, NAN};                     // Tall 
 inline double kAlliance2[2] = {NAN, NAN};                     // second red Alliance Goal (48,24), placement 1..
 // Controller (volts per deg, volts per deg/s, gravity volts at the heaviest lift
 // angle, see gravityShare)
-// STARTING VALUES from the simulator (17 Nov), not tuned on the robot, for 200 rpm lift
-// cartridges WITH rubber band assist. Useful ranges: kP 1.2 to 2.5 (above 3 it overshoots),
+// STARTING VALUES from the simulator, not tuned on the robot. 3 Dec: the lift now has 100 rpm (red)
+// cartridges and a string, and these same values scored the same simulated with 0 to 2 bands.
+// The notes below were written for 200 rpm cartridges WITH rubber band assist. Useful ranges: kP 1.2 to 2.5 (above 3 it overshoots),
 // kD 0.07 to 0.15, kG 2.5 to 4.1 (heavier claw or weaker bands = more).
 // Set kG by hand first: with kP, kD and kI at 0, raise it until the lift holds a Cup+Pin at 37 deg.
 // WITHOUT bands the two 200 rpm motors are at their limit: about 7.6 N m at the 48T against a
@@ -112,32 +113,29 @@ inline double kTolDeg = 0.75;  // STARTING VALUE (3 motor deg). The lift counts 
 // Integral, volts per deg second. 0 = off. Tune kP, kD and kG first, then add a little if the
 // lift stops a degree or two off target. It only acts inside kIZoneDeg and is capped at kIMaxV.
 inline double kI = 4.0, kIZoneDeg = 3.0, kIMaxV = 2.0;
-// Most volts the controller may use to push the lift DOWN. The rubber bands leave the lift almost
-// weightless, so it needs little, and a hard push goes straight into the link and the standoff
-// the lift rests on (near the stop the crank and the link are almost in line, which multiplies it).
+// Most volts the controller may use to let the lift DOWN. With the string the motors only unwind
+// and the lift's own weight brings it down. Too many volts unwinds faster than the lift falls.
 inline double kMaxDownV = 4.0;   // STARTING VALUE. Simulated: 4, 6 and 12 V give the same run time and score
 inline int kSettleMs = 60;   // waitSettled wants the lift inside kTolDeg for this long, not just passing through
 
 inline arc::MotorGroup& motors() {
-    static arc::MotorGroup m({skills_ports::kLiftLeft, skills_ports::kLiftRight}, 200.0, 1.0);   // 200 rpm cartridges
+    static arc::MotorGroup m({skills_ports::kLiftLeft, skills_ports::kLiftRight}, 100.0, 1.0);   // 100 rpm (red) cartridges, 3 Dec
     return m;
 }
 
 // ---- Link drive (Austin's numbers, 19 and 23 Nov) ----
-// The 48T gear turns a crank arm. A RIGID LINK, 6.0 in hole to hole (13 holes), runs from the far
-// hole of that arm to hole 27 on the tail of the lower stage 1 bar, in front of the bar's tower
-// pivot. Pulling the tail down raises the lift, pushing it up lowers the lift. It was going to be
-// a string (5.918 in): a string cannot push, and with 6 rubber bands carrying most of the lift's
-// weight the simulated lift hung in the air on the way down.
-// Build the link stiff: two flat bars with the crank arm and the tail between them, bolted
-// together through spacers, or one piece of C-channel. One flat bar bows when it is pushed.
+// The 48T gear turns a crank arm. A STRING, 5.918 in hole to hole (3 Dec, it was a 6.0 in rigid
+// link from 23 Nov), runs from the far hole of that arm to hole 27 on the tail of the lower stage 1
+// bar, in front of the bar's tower pivot. Pulling the tail down raises the lift. A string cannot
+// push, so only the lift's weight brings it down: keep it to 0 to 2 rubber bands. Simulated with
+// 100 rpm cartridges the string never went slack with 0 bands, with 3 or more it did.
 // The lift rests on a hard stop with stage 1 at kStage1FoldedDeg.
-// So the lift angle is NOT motor degrees / 4. Right at the stop the crank turns 1.8 deg per lift
-// degree, mid stroke about 0.9, and over the whole stroke 98.6 deg of crank for 98 deg of lift.
+// So the lift angle is NOT motor degrees / 4. Right at the stop the crank turns 4.1 deg per lift
+// degree, mid stroke about 0.9, and over the whole stroke 105.6 deg of crank for 98 deg of lift.
 inline double kCrankFwdIn = 0.250, kCrankDownIn = 6.750;   // crank axle (48T centre) from the stage 1 tower pivot
 inline double kCrankArmIn = 2.061;                         // 48T centre to the link hole
 inline double kTieIn = 2.000;                              // bar's tower pivot to hole 27 (4 holes)
-inline double kLinkIn = 6.000;                             // link, hole to hole. MEASURE the built one
+inline double kLinkIn = 5.918;                             // string, hole to hole. MEASURE the tied one
 inline double kStage1FoldedDeg = -33.0;                    // stage 1 above level, resting on the 4.35 in standoff on the crank axle
 // Crank arm angle (deg from straight forward, + up) with stage 1 at aDeg above level.
 inline double crankForStage(double aDeg) {
@@ -274,7 +272,7 @@ inline double kUnitBelowPinIn = 0.0;   // both picked standing on the tiles at t
 inline double kClawBelowObjIn = 0.25;  // lowest claw part below the held object's bottom (ASSUMED)
 inline double kDropClearIn = 0.9;      // gap between the claw underside and the stack top / Goal base at release.
                                        // Must be more than the lift settle error (kTolDeg x about 0.45 in per deg)
-inline double kTopDeg = liftForCrankTurn(kTopMotorDeg / kMotorDegPerLiftDeg);   // 96 deg of lift angle at 388 motor deg (the link's stroke ends at 394)
+inline double kTopDeg = liftForCrankTurn(kTopMotorDeg / kMotorDegPerLiftDeg);   // 95.4 deg of lift angle at 412 motor deg (the string's stroke ends at 422)
 
 // Rise of the held object's bottom above its pickup height at lift angle th.
 inline double riseIn(double th) {

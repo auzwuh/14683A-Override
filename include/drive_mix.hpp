@@ -56,18 +56,14 @@ inline std::pair<int, int> mix(int rawThrottle, int rawTurn) {
 }
 
 // Lift soft stops for driver control
-inline constexpr double kLiftSlowDeg = 15.0;   // lift degrees before an end where power starts to ramp down
-inline constexpr double kLiftEdgeFrac = 0.25;  // power left right at the end of the ramp
-
 // cmd -127..127 (+ = up), angleDeg from the bottom stop, topDeg the top of the
-// stroke. Power toward an end ramps down over the last kLiftSlowDeg and is 0 past
-// it. Power away from an end is never cut. An unknown angle or top skips that limit.
+// stroke. Full power all the way to an end (6 Dec, Austin: by hand is always 127, the
+// ramp near the ends is gone) and 0 at or past it. Power away from an end is never cut.
+// An unknown angle or top skips that limit.
 inline int liftPower(int cmd, double angleDeg, double topDeg) {
     if (cmd == 0 || !std::isfinite(angleDeg)) return cmd;
     const double room = cmd > 0 ? topDeg - angleDeg : angleDeg;
-    if (!std::isfinite(room) || room >= kLiftSlowDeg) return cmd;
-    if (room <= 0.0) return 0;
-    return static_cast<int>(std::lround(cmd * (kLiftEdgeFrac + (1.0 - kLiftEdgeFrac) * room / kLiftSlowDeg)));
+    return std::isfinite(room) && room <= 0.0 ? 0 : cmd;
 }
 
 }  // namespace drive_mix

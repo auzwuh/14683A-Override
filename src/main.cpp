@@ -457,7 +457,7 @@ void opcontrol() {
             dr4b::target() = NAN;
             goingDown = false;
         }
-        // Manual, both towers together. X up, B down, slowing near the bottom stop and kTopDeg.
+        // Manual, both towers together. X up, B down, always full power, cut only at the bottom stop and kTopDeg.
         // Touching either one takes the lift back from the macro.
         const int liftCmd = controller.holding(Button::X) ? 127 : controller.holding(Button::B) ? -127 : 0;
         if (liftCmd != 0) {

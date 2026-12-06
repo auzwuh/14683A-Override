@@ -201,7 +201,7 @@ constexpr double kLiftBandNm = -1.0;        // below 0 = the band model below. -
 // those two lengths. Pull per band is TYPICAL, not measured: #64 is 3.5 in flat, 1/4 x 1/32 in, two strands, rubber
 // shear modulus 0.45 MPa, so F = kBandN x (stretch - 1 / stretch^2): 15 N at 12 in, 6.4 N at 6.1 in. +-kBandSpread per
 // seed. With the ASSUMED lift masses above the six bands carry 80 to 100 % of the empty lift's weight.
-constexpr int kBandCount = 6;
+constexpr int kBandCount = 4;   // 3 Dec: 2 a side on the robot (was 6)
 constexpr double kBandBarIn = 9.0, kBandTowerFwdIn = 0.586, kBandTowerUpIn = 3.92, kBandFlatIn = 3.5, kBandN = 4.5, kBandSpread = 0.25;
 constexpr double kLiftSlopDeg = 1.0;        // ASSUMED droop of the loaded lift below what the motor encoders say: 12T/48T and
                                             // shaft backlash, joint play, bar sag, all expressed at the lift shaft. The lift is

@@ -115,7 +115,7 @@ void run(bool mirror, bool isBlue, bool wallStack = false) {
     // 2. Corner Cup + Pin, 14 in from where the robot just squared on the wall: turn at it, creep in
     // with the rollers on, the claw sensor stops the creep
     chassis.turnToPoint(cup.x, cup.y, {.timeout = 900, .velocityExit = 10.0f, .errorExit = 1.5f, .settleTimeMs = 80});
-    chassis.moveToPoint(cup.x, cup.y, {.timeout = 1300, .velocityExit = 1000.0f, .errorExit = 5.75f, .maxSpeed = 40.0f, .halfPlaneExit = 0, .async = true});
+    chassis.moveToPoint(cup.x, cup.y, {.timeout = 1300, .velocityExit = 1000.0f, .errorExit = static_cast<float>(skills::kClawReachIn - 0.75), .maxSpeed = 40.0f, .halfPlaneExit = 0, .async = true});
     chassis.waitUntil(0.0f);
     rclaw::intake();
     rclaw::stopDriveOnObject(1300);
@@ -150,7 +150,7 @@ void run(bool mirror, bool isBlue, bool wallStack = false) {
             const float d = std::hypot(p.x - wallCup.x, p.y - wallCup.y), k = d > kWallStageIn ? kWallStageIn / d : 1.0f;
             chassis.moveToPoint(wallCup.x + (p.x - wallCup.x) * k, wallCup.y + (p.y - wallCup.y) * k, {.timeout = 900, .velocityExit = 25.0f, .errorExit = 2.0f});
         }
-        chassis.moveToPoint(wallCup.x, wallCup.y, {.timeout = 1072, .velocityExit = 1000.0f, .errorExit = 5.75f, .maxSpeed = 40.0f, .halfPlaneExit = 0, .async = true});
+        chassis.moveToPoint(wallCup.x, wallCup.y, {.timeout = 1072, .velocityExit = 1000.0f, .errorExit = static_cast<float>(skills::kClawReachIn - 0.75), .maxSpeed = 40.0f, .halfPlaneExit = 0, .async = true});
         chassis.waitUntil(0.0f);
         rclaw::intake();
         rclaw::stopDriveOnObject(1200);

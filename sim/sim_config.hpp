@@ -128,10 +128,10 @@ constexpr double kHalfWidthIn = 6.8;    // 13.6 in wide frame
 // ponytail: the V is modelled as a flat edge that stops the base at the same place on the centre line, it
 // does not centre a base that comes in off line. Model the two V edges if off-line seating matters.
 constexpr double kNotchHalfWIn = 4.20;
-// 25 Nov: the V plate is replaced by two round aligner pieces that seat the base 6.70 in ahead of the axle (was 4.72).
-// Still a flat edge here. The real pieces are a 5.11 in radius arc: by the field drawing the Loader chute corners clear
-// them by 0.45 in at the grab stop.
-constexpr double kNotchFlatIn = 6.70 + 1.5 - 3.22;   // frame centre to that flat edge (kAxleFwdIn = 1.5, kGoalR = 3.22)
+// 25 Nov: the V plate is replaced by two round aligner pieces. 28 Nov: seat 5.80 in ahead of the axle for the 12.5 in arm
+// (6.70 with the 13.5 in arm, 4.72 with the V plate). Still a flat edge here. The real pieces are an arc: by the field
+// drawing the Loader chute corners clear them by 0.38 in at the grab stop.
+constexpr double kNotchFlatIn = 5.80 + 1.5 - 3.22;   // frame centre to that flat edge (kAxleFwdIn = 1.5, kGoalR = 3.22)
 constexpr double kContactK = 50000.0;   // N/m penalty contact
 constexpr double kContactC = 500.0;     // N s/m, approach only
 
@@ -180,9 +180,9 @@ constexpr double kDistCalIn = 6.0;                              // biasIn calibr
 // Rest directions: stage 1 -128.7 with its lower bars sitting on the two 5.5 W motors (CAD range -129.75, if the Brain
 // stops it first, to -128.7); stage 2 is NOT fixed by the CAD (-26.4 to -24.3, which 60T tooth is meshed), -25.0 is the
 // code's value. Truth is these +-kLiftAngleErrDeg per seed (each stage), which covers both ranges. --lift-err DEG shifts both.
-constexpr double kL1In = 11.0, kL2In = 13.5, kRest1Deg = -147.0, kRest2Deg = -32.17;   // 19 Nov CAD: on the crank axle standoff, stage 1 33 deg below level, stage 2 32.17
+constexpr double kL1In = 11.0, kL2In = 12.5, kRest1Deg = -147.0, kRest2Deg = -32.17;   // 19 Nov CAD: on the crank axle standoff, stage 1 33 deg below level, stage 2 32.17
 constexpr double kLiftAngleErrDeg = 2.0;
-constexpr double kCrank = 4.0;              // motor deg per lift deg (12T -> 48T)
+constexpr double kCrank = 5.0;              // motor deg per crank deg (12T -> 60T, 7 Dec. Was 4.0, 12T -> 48T)
 constexpr double kCarriageKg = 1.02;        // claw + rollers + half of stage 2, at the claw end. ASSUMED, +-10 % per seed
 constexpr double kMidStageKg = 0.45;        // middle plates + stage 1 bars + half of stage 2, at the middle pivot. ASSUMED,
                                             // +-30 % per seed. Rises with stage 1 only (load peaks near 47 deg), which the
@@ -245,7 +245,7 @@ constexpr double kToggleClearIn = 1.0;           // how far over that the claw u
 
 // ---- roller claw
 constexpr double kRollerInertia = 0.0008;   // kg m^2 at the motor output
-constexpr double kClawReachIn = 8.0;        // frame centre to held-object centre, lift at rest = 6.5 ahead of the axle (derived from the CAD carriage).
+constexpr double kClawReachIn = 7.15;       // frame centre to held-object centre, lift at rest = 5.65 ahead of the axle (6.5 with the 13.5 in arm).
                                             // The claw is not in the CAD: kept where the route expects it
 constexpr double kClawHalfWIn = 2.6;        // claw body half width (pushes loose and standing objects)
 constexpr double kRollerThickIn = 0.25;     // ASSUMED roller / side plate thickness inside that

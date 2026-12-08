@@ -65,17 +65,17 @@ extern const int kToggleLeft, kToggleRight;  // 5.5 W Toggle spinner motors
 // ====================================================================== DR4B
 namespace dr4b {
 // Lift angle (deg) = stage 1 rotation from the rest pose (lift down on its stop
-// at power-on). Read from the lift motor encoders through the 12T to 48T crank
+// at power-on). Read from the lift motor encoders through the 12T to 60T crank
 // (kUseMotorEncoders) or from a rotation sensor on a stage 1 pivot.
 // NAN means not tuned, and dr4b::to() ignores NAN targets.
 inline bool kUseMotorEncoders = true;
-// 12T to 48T: 4 lift motor degrees per degree of CRANK angle. The lift angle follows the crank
+// 12T to 60T (7 Dec, was 12T to 48T, 4): 5 lift motor degrees per degree of CRANK angle. The lift angle follows the crank
 // through the link, see crankTurnForLift() below.
-inline double kMotorDegPerLiftDeg = 4.0;
+inline double kMotorDegPerLiftDeg = 5.0;
 // LIFT LIMITS, in lift MOTOR degrees, zeroed with the lift resting on its stop. The driver
 // soft stops and every auton target stay inside them. With the 5.918 in string the crank runs out of
-// travel at 422 motor deg (stage 1 65 deg above level), so the top limit is a little under that.
-inline double kBottomMotorDeg = 0.0, kTopMotorDeg = 412.0;
+// travel at 528 motor deg (stage 1 65 deg above level), so the top limit is a little under that.
+inline double kBottomMotorDeg = 0.0, kTopMotorDeg = 515.0;
 // The 17 Nov height table (motor deg -> height: 0 3.2, 80 11.5, 160 20.2, 240 28.3, 320 34.9, 400 39.3,
 // 412 39.7 in) is no longer used. It was for the lift before the hard stop and the link. Goal
 // levels now come from the linkage and the link geometry below, or from a measured kLiftTable.
@@ -89,7 +89,7 @@ inline double kCarry = 4.0;       // STARTING VALUE. travel height with a held o
                                   // corners are then 11.7 in from the origin, and the Loader lane turns are 12.4 in from the wall
 inline double kPreRaise = 4.0;    // STARTING VALUE. Was 18, a head start for tall stacks on the way out of the Loader. At 18 deg the
                                   // lift's back corners now reach 12.5 in and scrape the wall on the Loader lane turn. Keep it at kCarry
-inline double kToggleUp = 38.4;   // STARTING VALUE (Pin bottom 15.7 in up, 1 in over the turning Toggle). claw and held Pin clear above the wall and Toggle while the paddle spins
+inline double kToggleUp = 40.0;   // STARTING VALUE (Pin bottom 15.7 in up, 1 in over the turning Toggle). Was 38.4 with the 13.5 in arm. claw and held Pin clear above the wall and Toggle while the paddle spins
                                   // (Toggle top 14.3 in up, 14.4 as it turns, paddle sweeps to 14.9 on the right)
 // Goal placements used by the skills route, in route order. Filled by
 // computeRouteTargets() from the stacking model below, do not type them in.
@@ -108,14 +108,14 @@ inline double kAlliance2[2] = {NAN, NAN};                     // second red Alli
 // 6.3 to 7.9 N m load at 37 deg, so the lift stalls part way up and a hold needs 5 to 6.4 V.
 // Bands should carry a third to a half of the lift's weight (2 to 4 N m at the 48T axle).
 inline double kP = 1.8, kD = 0.1, kG = 3.3;
-inline double kTolDeg = 0.75;  // STARTING VALUE (3 motor deg). The lift counts as there inside this.
+inline double kTolDeg = 0.75;  // STARTING VALUE (about 4 motor deg). The lift counts as there inside this.
                                // Keep kTolDeg x 0.42 in per deg under kDropClearIn, or releases land low
 // Integral, volts per deg second. 0 = off. Tune kP, kD and kG first, then add a little if the
 // lift stops a degree or two off target. It only acts inside kIZoneDeg and is capped at kIMaxV.
 inline double kI = 4.0, kIZoneDeg = 3.0, kIMaxV = 2.0;
 // Most volts the controller may use to let the lift DOWN. With the string the motors only unwind
 // and the lift's own weight brings it down. Too many volts unwinds faster than the lift falls.
-inline double kMaxDownV = 4.0;   // STARTING VALUE. Simulated: 4, 6 and 12 V give the same run time and score
+inline double kMaxDownV = 5.0;   // STARTING VALUE. 7 Dec: 5 V with 12T to 60T turns the crank as fast as 4 V did with 12T to 48T. At 4 V the lift was still coming down at the grab
 inline int kSettleMs = 60;   // waitSettled wants the lift inside kTolDeg for this long, not just passing through
 
 inline arc::MotorGroup& motors() {
@@ -124,13 +124,13 @@ inline arc::MotorGroup& motors() {
 }
 
 // ---- Link drive (Austin's numbers, 19 and 23 Nov) ----
-// The 48T gear turns a crank arm. A STRING, 5.918 in hole to hole (3 Dec, it was a 6.0 in rigid
+// The 60T gear (48T before 7 Dec, same axle and crank arm) turns a crank arm. A STRING, 5.918 in hole to hole (3 Dec, it was a 6.0 in rigid
 // link from 23 Nov), runs from the far hole of that arm to hole 27 on the tail of the lower stage 1
 // bar, in front of the bar's tower pivot. Pulling the tail down raises the lift. A string cannot
 // push, so only the lift's weight brings it down: keep it to 0 to 2 rubber bands. Simulated with
 // 100 rpm cartridges the string never went slack with 0 bands, with 3 or more it did.
 // The lift rests on a hard stop with stage 1 at kStage1FoldedDeg.
-// So the lift angle is NOT motor degrees / 4. Right at the stop the crank turns 4.1 deg per lift
+// So the lift angle is NOT motor degrees / 5. Right at the stop the crank turns 4.1 deg per lift
 // degree, mid stroke about 0.9, and over the whole stroke 105.6 deg of crank for 98 deg of lift.
 inline double kCrankFwdIn = 0.250, kCrankDownIn = 6.750;   // crank axle (48T centre) from the stage 1 tower pivot
 inline double kCrankArmIn = 2.061;                         // 48T centre to the link hole
@@ -253,11 +253,14 @@ enum Held { kPin = 0, kCupPin = 1 };
 inline std::vector<std::pair<double, double>> kLiftTable = {};
 // Side view. Directions in deg, 0 = forward, 90 = up. CHECK both rest directions with an angle
 // gauge on the built robot, or fill kLiftTable instead.
-inline double kL1In = 11.0, kL2In = 13.5;     // stage lengths, hole to hole (22 and 27 holes)
+// 8 Dec: stage 2 (the long arm) is 12.5 in, 25 hole spaces. It was 13.5 (27): the robot was oversize, and 1 in off this
+// arm brings the claw 0.85 in back. It also puts the claw 0.53 in higher with the lift down and the top 0.9 in lower.
+// kClawReachIn, kGoalMinIn and kToggleUp below moved with it. MEASURE the built arm, pivot to pivot.
+inline double kL1In = 11.0, kL2In = 12.5;     // stage lengths, hole to hole (22 and 25 holes)
 // 19 Nov, Austin's CAD: the lift rests with stage 2's lower bars on the 4.35 in standoff on the
 // crank axle. Stage 1 is then 33 deg below level and stage 2 32.17 deg below level (the two are
 // 0.83 deg apart, re-meshed by 4 teeth). Lower carriage pivot above the tiles, with a = stage 1
-// above level: h = 17.395 + 11.0 sin(a) + 13.5 sin(a + 0.83). 4.22 in folded, 39.68 in at a = 65.
+// above level: h = 17.395 + 11.0 sin(a) + 12.5 sin(a + 0.83). 4.75 in folded, 38.77 in at a = 65.
 // riseIn() and clawBackIn() below are that same linkage.
 inline double kStage1RestDir = -147.0;        // tower pivot to middle pivot, lift on its stop (= -180 - kStage1FoldedDeg, keep the two in step)
 inline double kStage2RestDir = -32.17;        // middle pivot to front pivot, lift on its stop
@@ -272,7 +275,7 @@ inline double kUnitBelowPinIn = 0.0;   // both picked standing on the tiles at t
 inline double kClawBelowObjIn = 0.25;  // lowest claw part below the held object's bottom (ASSUMED)
 inline double kDropClearIn = 0.9;      // gap between the claw underside and the stack top / Goal base at release.
                                        // Must be more than the lift settle error (kTolDeg x about 0.45 in per deg)
-inline double kTopDeg = liftForCrankTurn(kTopMotorDeg / kMotorDegPerLiftDeg);   // 95.4 deg of lift angle at 412 motor deg (the string's stroke ends at 422)
+inline double kTopDeg = liftForCrankTurn(kTopMotorDeg / kMotorDegPerLiftDeg);   // 95.4 deg of lift angle at 515 motor deg (the string's stroke ends at 528)
 
 // Rise of the held object's bottom above its pickup height at lift angle th.
 inline double riseIn(double th) {
@@ -1097,11 +1100,14 @@ inline void aimAt(float x, float y, double tolDeg = kAimTolDeg) {
 inline int onGoal[4] = {0, 0, 0, 0}; // objects on the Short, Alliance and Tall Goal (dr4b::Goal order), then slot 3:
                                      // the second red Alliance Goal (48,24). A slot of -1 below means the Goal's own.
 inline bool holding = true;          // false after a grab the claw sensor did not confirm. The preload starts in the claw
-inline double kClawReachIn = 6.5;    // robot origin to the held object's centre, lift down. DERIVED from the CAD carriage (front face 3.42 in
+inline double kClawReachIn = 5.65;   // robot origin to the held object's centre, lift down. Was 6.5 with the 13.5 in arm, the shorter arm
+                                     // brings the claw 0.85 in back. DERIVED from the CAD carriage (front face 3.42 in
                                      // ahead of the origin), the claw is not in the CAD. MEASURE. Same as S_LOAD_IN in gen_route.py
 inline double kPlaceCarryIn = 0.4;   // how far past the claw centre a released object lands, the rollers throw it forward.
                                      // ASSUMED from the simulator. MEASURE: place 5 times, see how far past the post it lands
-inline double kGoalMinIn = 6.70;     // closest the origin may come to a Goal centre: where the base seats in the aligner.
+inline double kGoalMinIn = 5.80;     // closest the origin may come to a Goal centre: where the base seats in the aligner.
+                                     // 8 Dec: 5.80 for the 12.5 in arm (the aligner has to be cut for it). It was 6.70 for the 13.5 in arm:
+                                     // left there, every Pin lands 0.4 to 0.9 in short (simulated, mean 110).
                                      // 25 Nov aligner (two round pieces): the base (r 3.22) rests on the two inner corners.
                                      // Drawn at 7.12, moved back 0.42 in: the tallest stacks need the Goal this close (4th on the
                                      // Tall Goal 6.70, 4th on the Short Goal 6.89) and missed at 7.12 (simulated). Was 5.0 with the

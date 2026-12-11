@@ -137,13 +137,13 @@ static double tableRiseIn(double deg) { return zNomIn(deg) - zNomIn(0.0); }
 // many crank degrees one lift degree takes there. Treated as a rigid link: the string going
 // slack on the way down (motors faster than the falling lift) is NOT modelled.
 static double crankForStageDeg(double aDeg) {
-    const double a = d2r(aDeg);
+    const double a = d2r(aDeg - kTieOffDeg);
     const double dx = kTieIn * std::cos(a) - kCrankFwdIn, dy = -kTieIn * std::sin(a) + kCrankDownIn;
     const double d = std::hypot(dx, dy);
     const double c = std::max(-1.0, std::min(1.0, (kCrankArmIn * kCrankArmIn + d * d - kLinkIn * kLinkIn) / (2.0 * kCrankArmIn * d)));
-    return r2d(std::atan2(dy, dx) + std::acos(c));
+    return r2d(std::atan2(dy, dx) - std::acos(c));
 }
-static double crankTurnDeg(double liftDeg) { return crankForStageDeg(kStage1FoldedDeg + liftDeg) - crankForStageDeg(kStage1FoldedDeg); }
+static double crankTurnDeg(double liftDeg) { return crankForStageDeg(kStage1FoldedDeg) - crankForStageDeg(kStage1FoldedDeg + liftDeg); }
 static double stringRatio(double liftDeg) {
     const double lo = std::max(0.0, liftDeg - 0.5);
     return std::max(0.3, (crankTurnDeg(lo + 1.0) - crankTurnDeg(lo)) / 1.0);
@@ -1187,7 +1187,7 @@ void worldStep(uint64_t t) {
                 // What the string has to supply for the lift to move like that. A string cannot push: if this is
                 // negative the motors are unwinding faster than the lift comes down (or the bands hold it up).
                 const double tension = Jl * (w - lift.w) / dt + load + (w < 0 ? -truth.liftFricNm : w > 0 ? truth.liftFricNm : 0.0);
-                if (tension < 0 && lift.a > 0 && opt.rigidString != 1) { /* a string (3 Dec). --rigid-string 1 puts the rigid link back */ lift.slack = true; lift.ca = lift.a; lift.cw = lift.w; }
+                if (tension < 0 && lift.a > 0 && opt.rigidString == 0) { /* 12 Dec: two strings pull both ways. --rigid-string 0 puts the single string back */ lift.slack = true; lift.ca = lift.a; lift.cw = lift.w; }
                 else { lift.w = w; lift.a += w * dt; stops(); }
             }
         }

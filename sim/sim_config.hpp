@@ -208,9 +208,9 @@ constexpr double kLiftSlopDeg = 1.0;        // ASSUMED droop of the loaded lift 
                                             // backlash is free at tare). 1 deg is about 0.4 in at the claw. 0 to 2 deg per
                                             // seed, --lift-slop DEG
 constexpr double kKgTuneErr = 0.15;         // kG is "raise the volts until it holds": +- this share per seed
-// Link drive (Austin, 3 Dec: back to the 5.918 in string, pull only. 23 Nov it was a rigid 6.0 in link), same numbers as dr4b:: in skills_support.hpp: crank axle from the stage 1 tower pivot,
+// Link drive (Austin, 12 Dec: two strings, a parallelogram that pulls both ways. 3 Dec it was one 5.918 in string, pull only), same numbers as dr4b:: in skills_support.hpp: crank axle from the stage 1 tower pivot,
 // crank arm, tie hole from the pivot, string length, stage 1 angle on the stop.
-constexpr double kCrankFwdIn = 0.250, kCrankDownIn = 6.750, kCrankArmIn = 2.061, kTieIn = 2.000, kLinkIn = 5.918, kStage1FoldedDeg = -33.0;
+constexpr double kCrankFwdIn = 0.0, kCrankDownIn = 6.50, kCrankArmIn = 2.062, kTieIn = 1.768, kTieOffDeg = 8.13, kLinkIn = 6.155, kStage1FoldedDeg = -33.0;   // Case B, see skills_support.hpp
 constexpr double kLiftTopDeg = 98.0;   // was 105.0 before the string: the stroke ends with stage 1 65 deg above level       // mechanical top stop. Final CAD, low confidence: stage 2's own bars meet at about
                                             // 105 deg (was 124, assumed). The code's kTopDeg is 100
 constexpr double kSwayHz = 3.0, kSwayZeta = 0.15, kSwayFullRiseIn = 30.0;   // ASSUMED fore-aft sway of the raised claw

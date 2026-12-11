@@ -34,8 +34,8 @@ pros::Rotation verticalEncoder(-16);
 // wired yet: replace each with the real port. Taken so far: 2 4 5 7 9 10 11 12 14 16 17 19 20.
 // The devices themselves are created in skills_support.hpp from these numbers.
 namespace skills_ports {
-extern const int kLiftLeft = 7;       // DR4B motor, left tower
-extern const int kLiftRight = -17;    // DR4B motor, right tower. The two are mirrored on one shaft, so one is
+extern const int kLiftLeft = -7;      // DR4B motor, left tower
+extern const int kLiftRight = 17;    // DR4B motor, right tower. The two are mirrored on one shaft, so one is
                                       // reversed. CHECK which: R1 must raise the lift. If it drives down, move the minus
 extern const int kClawRollers = -6;   // PLACEHOLDER  vertical roller claw motor (was 10, that is an IMU now). Reversed 11 Dec
 extern const int kLiftRotation = 3;   // PLACEHOLDER  rotation sensor on the lift's stage-1 bottom pivot (not used while the

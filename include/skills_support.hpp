@@ -69,12 +69,12 @@ namespace dr4b {
 // NAN means not tuned, and dr4b::to() ignores NAN targets.
 inline bool kUseMotorEncoders = true;
 // 12T to 60T (7 Dec, was 12T to 48T, 4): 5 lift motor degrees per degree of CRANK angle. The lift angle follows the crank
-// through the link, see crankTurnForLift() below.
+// through the two strings, see crankTurnForLift() below.
 inline double kMotorDegPerLiftDeg = 5.0;
 // LIFT LIMITS, in lift MOTOR degrees, zeroed with the lift resting on its stop. The driver
-// soft stops and every auton target stay inside them. With the 5.918 in string the crank runs out of
-// travel at 528 motor deg (stage 1 65 deg above level), so the top limit is a little under that.
-inline double kBottomMotorDeg = 0.0, kTopMotorDeg = 515.0;
+// soft stops and every auton target stay inside them. Stage 1 is 65 deg above level at 394 motor deg,
+// so the top limit is a little under that (the same 95.4 deg of lift as with the single string).
+inline double kBottomMotorDeg = 0.0, kTopMotorDeg = 387.0;
 // The 17 Nov height table (motor deg -> height: 0 3.2, 80 11.5, 160 20.2, 240 28.3, 320 34.9, 400 39.3,
 // 412 39.7 in) is no longer used. It was for the lift before the hard stop and the link. Goal
 // levels now come from the linkage and the link geometry below, or from a measured kLiftTable.
@@ -123,34 +123,40 @@ inline arc::MotorGroup& motors() {
 }
 
 // ---- Link drive (Austin's numbers, 19 and 23 Nov) ----
-// The 60T gear (48T before 7 Dec, same axle and crank arm) turns a crank arm. A STRING, 5.918 in hole to hole (3 Dec, it was a 6.0 in rigid
-// link from 23 Nov), runs from the far hole of that arm to hole 27 on the tail of the lower stage 1
-// bar, in front of the bar's tower pivot. Pulling the tail down raises the lift. A string cannot
-// push, so only the lift's weight brings it down: keep it to 0 to 2 rubber bands. Simulated with
-// 100 rpm cartridges the string never went slack with 0 bands, with 3 or more it did.
+// TWO STRINGS (12 Dec, one string from 3 Dec, a rigid link before that). The 60T gear turns a crank BAR that
+// sticks out both ways from its axle. The UP string runs from the bar's front end to the tail of the lower
+// stage 1 bar, in front of the bar's tower pivot. The DOWN string runs from the bar's back end to the same
+// stage 1 bar behind the pivot, so the motors pull the lift DOWN as well as up.
+// The crank turns the OTHER way from the single string (front end down = lift up).
+// Crank bar: axle in one row of holes, string holes in the next row, 2.0 in along and 0.5 across.
+// Stage 1 bar, as set here (Austin's drawing, Case B): tower pivot in the staggered MIDDLE row, string holes
+// 1.75 in along and 0.25 across. UP string 6.15 in, DOWN string 6.44 in. The lift then turns further than
+// the crank: 98 deg of lift for 78.8 of crank, and the DOWN string hangs up to 0.08 in loose mid stroke.
+// Case A, pivot in an OUTER row (string holes 2.0 along and 0.5 across, like the crank bar), is a
+// parallelogram: kTieIn 2.062, kTieOffDeg 14.04, kLinkIn 6.50, kTopMotorDeg 477, both strings 6.50 in
+// and always snug, lift turn = crank turn.
 // The lift rests on a hard stop with stage 1 at kStage1FoldedDeg.
-// So the lift angle is NOT motor degrees / 5. Right at the stop the crank turns 4.1 deg per lift
-// degree, mid stroke about 0.9, and over the whole stroke 105.6 deg of crank for 98 deg of lift.
-inline double kCrankFwdIn = 0.250, kCrankDownIn = 6.750;   // crank axle (48T centre) from the stage 1 tower pivot
-inline double kCrankArmIn = 2.061;                         // 48T centre to the link hole
-inline double kTieIn = 2.000;                              // bar's tower pivot to hole 27 (4 holes)
-inline double kLinkIn = 5.918;                             // string, hole to hole. MEASURE the tied one
-inline double kStage1FoldedDeg = -33.0;                    // stage 1 above level, resting on the 4.35 in standoff on the crank axle
+inline double kCrankFwdIn = 0.0, kCrankDownIn = 6.50;      // crank axle from the stage 1 tower pivot. MEASURE
+inline double kCrankArmIn = 2.062;                         // axle to a string hole on the crank bar
+inline double kTieIn = 1.768;                              // bar's tower pivot to the UP string hole
+inline double kTieOffDeg = 8.13;                           // that hole's direction, above the bar's own line through the pivot
+inline double kLinkIn = 6.155;                             // UP string, hole to hole. MEASURE the tied one
+inline double kStage1FoldedDeg = -33.0;                    // stage 1 above level, resting on its stop
 // Crank arm angle (deg from straight forward, + up) with stage 1 at aDeg above level.
 inline double crankForStage(double aDeg) {
-    const double a = aDeg * M_PI / 180.0;
+    const double a = (aDeg - kTieOffDeg) * M_PI / 180.0;
     const double dx = kTieIn * std::cos(a) - kCrankFwdIn, dy = -kTieIn * std::sin(a) + kCrankDownIn;
     const double d = std::hypot(dx, dy);
     const double c = std::clamp((kCrankArmIn * kCrankArmIn + d * d - kLinkIn * kLinkIn) / (2.0 * kCrankArmIn * d), -1.0, 1.0);
-    return (std::atan2(dy, dx) + std::acos(c)) * 180.0 / M_PI;
+    return (std::atan2(dy, dx) - std::acos(c)) * 180.0 / M_PI;   // the bar's front end, under the axle to tie line
 }
 // Crank turn from the stop (deg) for a lift angle (stage 1 turn from the stop, deg), and back.
 inline double crankTurnForLift(double liftDeg) {
-    return crankForStage(kStage1FoldedDeg + liftDeg) - crankForStage(kStage1FoldedDeg);
+    return crankForStage(kStage1FoldedDeg) - crankForStage(kStage1FoldedDeg + liftDeg);   // front end goes down as the lift goes up
 }
 inline double liftForCrankTurn(double crankDeg) {
     double lo = 0.0, hi = 115.0;   // crankTurnForLift rises all the way through this range
-    if (crankDeg <= 0.0) return crankDeg / 1.8;   // below the stop only while taring, same slope as just above it
+    if (crankDeg <= 0.0) return crankDeg;   // below the stop only while taring, same slope as just above it
     for (int i = 0; i < 40; ++i) {
         const double m = 0.5 * (lo + hi);
         (crankTurnForLift(m) < crankDeg ? lo : hi) = m;
@@ -274,7 +280,7 @@ inline double kUnitBelowPinIn = 0.0;   // both picked standing on the tiles at t
 inline double kClawBelowObjIn = 0.25;  // lowest claw part below the held object's bottom (ASSUMED)
 inline double kDropClearIn = 0.9;      // gap between the claw underside and the stack top / Goal base at release.
                                        // Must be more than the lift settle error (kTolDeg x about 0.45 in per deg)
-inline double kTopDeg = liftForCrankTurn(kTopMotorDeg / kMotorDegPerLiftDeg);   // 95.4 deg of lift angle at 515 motor deg (the string's stroke ends at 528)
+inline double kTopDeg = liftForCrankTurn(kTopMotorDeg / kMotorDegPerLiftDeg);   // 95.4 deg of lift angle at 387 motor deg (stage 1 is 65 deg above level at 394)
 
 // Rise of the held object's bottom above its pickup height at lift angle th.
 inline double riseIn(double th) {

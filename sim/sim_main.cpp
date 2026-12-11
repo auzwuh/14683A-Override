@@ -100,6 +100,7 @@ void applyRobotConstants() {
     };
     const double toggleUpRise = simcfg::kToggleTopTurningIn + simcfg::kToggleClearIn + dr4b::kClawBelowObjIn;
     dr4b::kToggleUp = encoderDegForRise(toggleUpRise);
+    if (opt.liftDownV >= 0) dr4b::kMaxDownV = opt.liftDownV;   // sweep only
     if (opt.pushes >= 0) {   // sweep only
         toggle::kPushes = static_cast<int>(opt.pushes);
         logLine(fmt("[sim] EXPERIMENT: toggle::kPushes set to %d from the sim side (the code has 2)", toggle::kPushes));
@@ -805,7 +806,7 @@ const Knob kKnobs[] = {
     {"--pivot-fwd", &Options::pivotFwdIn, "pivot"},      {"--pusher-ahead", &Options::pusherAheadIn, "pusherahead"},
     {"--push-step", &Options::pushStepIn, "pushstep"},
     {"--cg-fwd", &Options::cgFwdIn, "cg"},
-    {"--pushes", &Options::pushes, "pushes"}, {"--close-lead", &Options::closeLeadIn, "closelead"},
+    {"--pushes", &Options::pushes, "pushes"}, {"--lift-down-v", &Options::liftDownV, "liftdownv"}, {"--close-lead", &Options::closeLeadIn, "closelead"},
     {"--close-mv", &Options::closeMv, "closemv"},       {"--close-slow-mv", &Options::closeSlowMv, "closeslowmv"},
 };
 const Knob* knobFor(const std::string& flag) {
@@ -894,7 +895,7 @@ int main(int argc, char** argv) {
                          "  truth knobs (FLAG VALUE, see sim_config.hpp): --scrub IN  --drive-fric N  --imu-jitter MS  --imu-phase-b MS  --imu-b-drop S\n"
                          "             --pitch IN  --lift-err DEG  --lift-slop DEG  --lift-bands NM  --band-count N  --rigid-string 1  --grab-ahead IN  --grab-lat IN\n"
                          "             --release-ms MS  --release-fwd IN  --capture-r IN  --pivot-fwd IN  --cg-fwd IN  --pusher-ahead IN  --push-step IN\n"
-                         "  robot constants, sweep only: --pushes N (toggle::kPushes)  --close-lead IN  --close-mv MV  --close-slow-mv MV\n"
+                         "  robot constants, sweep only: --pushes N (toggle::kPushes)  --lift-down-v V (dr4b::kMaxDownV)  --close-lead IN  --close-mv MV  --close-slow-mv MV\n"
                          "  other:     [--out DIR] [--repo DIR] [--watchdog-ms MS] [--watchdog-demo]\n");
             return 2;
         }

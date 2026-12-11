@@ -45,6 +45,7 @@ struct Options {
     double pivotFwdIn = -1;      // where sideways grip acts, ahead of the frame centre (default sim_config kPivotFwdIn = the axle, 0 = frame centre)
     double cgFwdIn = -1;         // CG ahead of the frame centre (default sim_config kCgFwdIn = on the traction axle)
     double pusherAheadIn = -1, pushStepIn = -1;   // Toggle pusher tip ahead of the front rails, and how deep a push turns the Toggle (default sim_config)
+    double liftDownV = -1;       // sets the ROBOT constant dr4b::kMaxDownV from the sim side (sweep only)
     double pushes = -1;          // sets the ROBOT constant toggle::kPushes from the sim side (sweep only; default: code value)
     double closeLeadIn = -1, closeMv = -1, closeSlowMv = -1;   // same for WallLocalizer::kCloseLeadIn / kCloseMv / kCloseSlowMv (sweep only)
     int watchdogMs = 5000;       // real ms a task may run without yielding

@@ -65,7 +65,7 @@ constexpr float kPullY = 56.95f;                      // off the wall far enough
 constexpr float kGoalX = -23.40f, kGoalY = 46.80f;    // our Alliance Goal
 constexpr float kLaneY = 58.50f;                      // lane between the Goal and the wall stack, 1.7 in spare each side
 constexpr float kLaneInX = -38.50f;                   // where it turns onto the lane, front corners 4 in short of the Cups
-constexpr float kToggleX = -3.00f;                    // where the robot stands at the Toggle. The paddle is 6.4 in to its right,
+constexpr float kToggleX = -3.00f;                    // where the robot stands at the Toggle. The pusher is 6.4 in to its right,
                                                       // and this keeps it 2.5 in inside the Toggle's end on all four starts
 constexpr float kPreGapY = 60.20f;                    // front rails 3.5 in off the wall, toggleVisit() closes the rest
 constexpr float kOffWallY = 55.00f;                   // clear of the wall and the Toggle when the 15 s end
@@ -91,7 +91,6 @@ void run(bool mirror, bool isBlue, bool wallStack = false) {
     chassis.setPose(start.x, start.y, hdg(180.0f));
     skills::markStart();
     skills::resetGoals();
-    toggle::motors().brake();          // hold the paddle where it was parked (long end back)
     localizer.beginSquare(true);       // leave with the heading of the wall it starts on
     pros::delay(250);
     localizer.endSquare(hdg(180.0f), true);
@@ -180,7 +179,7 @@ void run(bool mirror, bool isBlue, bool wallStack = false) {
     chassis.moveToPoint(lane.x, lane.y, {.timeout = 1700, .velocityExit = 20.0f, .errorExit = 1.5f});
     chassis.turnToHeading(hdg(0.0f), {.timeout = 899, .velocityExit = 10.0f, .errorExit = 1.5f, .settleTimeMs = 80});
     chassis.moveToPoint(pre.x, pre.y, {.timeout = 280, .maxSpeed = 70.0f});
-    skills::toggleVisit(6.50f, 1.08f);
+    skills::toggleVisit(6.50f);
     std::printf("[t %5.2f] Toggle done\n", skills::elapsedMs() / 1000.0);
     // Off the wall and off the Toggle: a Toggle a robot touches is not set (SC4), and the Win Point
     // needs the robot off the Field Perimeter (SC8)

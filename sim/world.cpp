@@ -40,12 +40,12 @@ uint64_t imuNext[2] = {3, 3};
 double sway = 0, swayV = 0;        // fore-aft deflection of the raised claw, in and in/s
 std::vector<std::string> events;
 bool worldReady = false;
-// Toggle spinner paddle: a = direction of its long end in the robot's side view (rad, 0 forward, 90 up),
-// in[e] = end e (0 long, 1 short) went into the Toggle while the paddle was turning.
-struct Paddle { double a = 0, w = 0; bool in[2] = {false, false}; double aIn[2] = {0, 0}, dirIn[2] = {0, 0}; bool jamLogged = false; } paddle;
+// Toggle pusher: in = the tip is inside the Toggle now, armed = it has been out since the last push that turned it
+struct Pusher { bool in = false, armed = true; } pusher;
 }  // namespace
 static double heldBottom();
 static void noteFlipStart();
+static void pusherStep();
 
 Truth truth;
 Body body;
@@ -100,16 +100,13 @@ void robotLine(const std::string& task, const std::string& s) {
         logLine(fmt("[close] closeToWall() ended (%s): TRUE front rail gap %.2f in at the centre line, heading %.2f deg", how, railGapIn(),
                     std::remainder(r2d(body.th), 360.0)));
     }
-    if (has("toggle spun")) {
+    if (has("toggle pushed")) {
         const char* col[3] = {"yellow", "blue", "RED"};
-        const bool inside = paddle.in[0] || paddle.in[1];
-        counters.toggleStoppedInside += inside;
-        event(fmt("\"type\": \"toggle_flip_end\", \"strikes_so_far\": %d, \"state\": \"%s\", \"paddle_deg\": %.1f, \"stopped_inside_toggle\": %s, "
-                  "\"jam_ms\": %d, \"rail_gap_in\": %.3f", counters.toggleSweeps, col[toggleState()], paddleDeg(), inside ? "true" : "false",
-                  counters.toggleJamMs, railGapIn()));
-        logLine(fmt("[toggle] flip() done: %d strike(s) so far, Toggle is %s, paddle at %.0f deg%s, blocked by the wall for %d ms, rail gap now %.2f in",
-                    counters.toggleSweeps, col[toggleState()], paddleDeg(), inside ? " and STOPPED INSIDE the Toggle (left part-turned)" : "",
-                    counters.toggleJamMs, railGapIn()));
+        ++counters.toggleFlips;
+        event(fmt("\"type\": \"toggle_flip_end\", \"strikes_so_far\": %d, \"state\": \"%s\", \"rail_gap_in\": %.3f", counters.toggleSweeps,
+                  col[toggleState()], railGapIn()));
+        logLine(fmt("[toggle] visit done: %d push(es) turned the Toggle so far, it is %s, rail gap now %.2f in%s", counters.toggleSweeps,
+                    col[toggleState()], railGapIn(), pusher.in ? ", the pusher is still in it" : ""));
     }
     if (s.size() >= 9 && s.compare(s.size() - 9, 9, "] release") == 0) {
         ++counters.releases;
@@ -191,7 +188,6 @@ static int mechOf(int p) {
         if (p == wiring.right[i]) return 2;
         if (p == wiring.lift[i]) return 3;
     }
-    if (p == wiring.toggle[1]) return 5;   // right 5.5 W motor: the paddle. The left one (toggle[0]) drives nothing in the CAD: free rotor
     return p == wiring.claw ? 4 : 0;
 }
 static void assignMotorTruth(MotorDev& m) {
@@ -204,7 +200,6 @@ static void assignMotorTruth(MotorDev& m) {
         if (opt.driveGear > 0) { m.wFree *= opt.driveGear; m.tauLim /= opt.driveGear; }
     }
     if (m.mech == 4) m.rotorJ = kRollerInertia;
-    if (m.mech == 5 || m.port == wiring.toggle[0]) m.tauLim = kToggleMotorStallNm * (1.0 + spread);   // 5.5 W motor, 200 rpm (the default green numbers otherwise)
 }
 void motorRegister(int sp, int gear, int units) {
     const int p = std::abs(sp);
@@ -232,7 +227,6 @@ static double quantRad(const MotorDev& m, double rad);
 void motorCommandRel(int p, double delta, double rpm) {
     MotorDev& m = motor(p);
     m.q.push_back({now(), kPos, quantRad(m, m.sPos) + (m.reversed ? -1.0 : 1.0) * delta / unitScale(m), std::fabs(rpm) * 2 * PI / 60.0});
-    if (p == wiring.toggle[0]) noteFlipStart();
 }
 static double unitScale(const MotorDev& m) {   // units per physical rad
     switch (m.units) {
@@ -516,17 +510,16 @@ void worldInit() {
     body.x = opt.startX + unif(-kStartXYIn, kStartXYIn);
     body.y = cy + kAxleFwdIn * std::cos(d2r(th));
     body.th = d2r(th);
-    // drawn last, so every other per-seed value is the same as before the Toggle spinner existed
-    truth.paddleDeg0 = knob(opt.paddleDeg, kPaddleParkDeg + unif(-kPaddleParkErrDeg, kPaddleParkErrDeg));
-    paddle = Paddle{};
-    paddle.a = d2r(truth.paddleDeg0);
+    (void)unif(-30.0, 30.0);   // the paddle's park angle was drawn here. Kept so every seed's other values stay as they were
+    pusher = Pusher{};
+    truth.pusherAheadIn = knob(opt.pusherAheadIn, kPusherAheadIn);
+    truth.pushStepIn = knob(opt.pushStepIn, kPushStepIn);
     logLine(fmt("[world] final CAD: true origin = traction axle, %.2f in ahead of the frame centre (front rails %.2f ahead of it, back of the frame %.2f behind); "
                 "sideways grip acts %.2f in ahead of the frame centre%s, CG %.2f in ahead of it (ASSUMED) | rear contact up to %.2f behind the frame centre with the lift raised | "
-                "Toggle paddle starts at %.0f deg (0 = long end forward, 180 = parked back), %s",
+                "Toggle pusher tip %.2f in ahead of the front rails, turns the Toggle %.2f in into it (both ASSUMED)",
                 kAxleFwdIn, kFrontIn - kAxleFwdIn, truth.rearIn + kAxleFwdIn, truth.pivotFwdIn,
                 std::fabs(truth.pivotFwdIn - kAxleFwdIn) < 1e-9 ? " (it turns about its origin)" : " (--pivot-fwd: it does NOT turn about its origin)", truth.cgFwdIn,
-                kL1In - kTowerPivotFwdIn + kMidLinkBehindIn, truth.paddleDeg0,
-                opt.paddleDeg >= 0 ? "--paddle-deg" : opt.noise ? "parked by hand" : "parked exactly"));
+                kL1In - kTowerPivotFwdIn + kMidLinkBehindIn, truth.pusherAheadIn, truth.pushStepIn));
     logLine(fmt("[world] seed %d noise %d: start true (%.2f, %.2f, %.2f) | mu %.3f crr %.3f | track wheel dia %.4f off %.3f | "
                 "imu gain %.5f / %.5f drift %.2f / %.2f deg/min | rear contact %.2f | loader x %.3f | goal start Pins %d | clusters %d",
                 opt.seed, opt.noise, body.x, body.y, th, truth.mu, truth.rollResist, truth.wheelDia, truth.wheelOffset,
@@ -701,23 +694,8 @@ Wrench contacts() {
             last = calls;
         }
     }
-    // Final CAD: the chain on the 18T and the tower plates stand ahead of the front rails at Toggle height (right side
-    // only) and meet the Toggle's near edge before the rails meet the wall, so inside the Toggle's span the rails stop
-    // about 0.78 in short and the robot is pushed on its right side.
-    if (std::cos(body.th) > 0.5) {
-        const double dz = kToggleAxisUpIn - kPaddleAxisUpIn;
-        bool pressed = false;
-        for (const auto& b : kToggleBumpers) {
-            double px, py; robotToWorld(kPaddleAxisFwdIn + std::sqrt(b[0] * b[0] - dz * dz), b[1], px, py);
-            if (std::fabs(px) > 0.5 * kToggleLenIn || py <= kToggleEdgeY) continue;
-            applyPoint(w, px, py, 0, -1, py - kToggleEdgeY);
-            pressed = true;
-        }
-        if (pressed && !counters.toggleBumpMs++) {
-            event(fmt("\"type\": \"toggle_bumped\", \"rail_gap_in\": %.3f", railGapIn()));
-            logLine(fmt("[toggle] the chain / tower plates ran into the Toggle with the front rails %.2f in from the wall", railGapIn()));
-        }
-    }
+    // ponytail: the pusher tip passes over the wall and through the turning Toggle without stopping the robot, the
+    // front rails on the wall stop it. Add a contact here once the real pusher's reach and the Toggle's stop are measured.
     // The claw (and an object it carries) cannot go through a wall it is not above, nor through the Toggle on the red
     // wall. Claw front: 1 in ahead of the seat, or the far side of a carried object (at pickup height the object can
     // still sit shallower in the rollers, so only the claw body counts there). Underside 0.25 in below the object.
@@ -826,132 +804,49 @@ std::string looseSummary() {
     return s + "]";
 }
 
-// ================================================================ Toggle spinner and the red wall Toggle
-// Side view at the paddle (all in): s = distance beyond the red wall's inner face, z = up.
-namespace {
-bool inWall(double s, double z) { return s >= 0 && z <= kWallHeightIn; }
-bool inPrism(double s, double z) {   // the Toggle at rest: one edge toward the field, faces 30 deg off level
-    const double s0 = s - (kToggleAxisBeyondIn - kToggleCircumRIn);
-    return s0 >= 0 && s <= kToggleAxisBeyondIn + 0.5 * kToggleCircumRIn && std::fabs(z - kToggleAxisUpIn) <= s0 * 0.57735;
-}
-struct PaddleView { double d, c; bool wall, prism; };   // paddle axis to the wall face, cos(heading off the wall), near the wall, inside the Toggle's span
-PaddleView paddleView() {
-    double px, py; robotToWorld(kPaddleAxisFwdIn, 0.5 * (kPaddleRightLoIn + kPaddleRightHiIn), px, py);
-    const double c = std::cos(body.th);
-    return {kHalf - py, c, !openFloor && c > 0.5 && kHalf - py < 3.0, std::fabs(px) <= 0.5 * kToggleLenIn};
-}
-// What end e (0 long, 1 short) of the paddle overlaps at paddle angle a: bit 1 the wall, bit 2 the Toggle
-int endHits(const PaddleView& v, double a, int e) {
-    if (!v.wall) return 0;
-    const double R = e ? kPaddleShortIn : kPaddleLongIn, dir = a + (e ? PI : 0.0);
-    int hit = 0;
-    for (double rho = R; rho > 0.3; rho -= 0.05) {
-        const double s = rho * std::cos(dir) * v.c - v.d, z = kPaddleAxisUpIn + rho * std::sin(dir);
-        if (inWall(s, z)) hit |= 1;
-        if (v.prism && inPrism(s, z)) hit |= 2;
-    }
-    return hit;
-}
-double gearLoss(double tau, double w) { return tau * (tau * w >= 0 ? kGearEff : 1.0 / kGearEff); }
-// ASSUMED, not from any source: every paddle end that goes all the way through the Toggle while the paddle is
-// turning moves it exactly one state (yellow -> blue -> red -> yellow), whatever the overlap. A paddle that the
-// ROBOT pushes into the Toggle or the wall (not turning: its motors coast) is turned out of the way and moves nothing.
-// An end that stops inside the Toggle and is then taken away leaves the Toggle in the state it had.
-void paddleStep(double dt) {
-    double Tm = 0, fr = 0, Jp = kPaddleJ;
-    for (int p = 0; p < 32; ++p) {   // the motor(s) chained to the paddle: the right one only, as in the CAD
-        MotorDev& m = motor(p);
-        if (!m.exists || m.mech != 5) continue;
-        const double wm = m.mount * paddle.w * kPaddleRatio;
-        Tm += m.mount * gearLoss(motorTorque(m, wm), wm) * kPaddleRatio;
-        fr += motorFric(m) * kPaddleRatio;
-        Jp += m.rotorJ * kPaddleRatio * kPaddleRatio;
-    }
-    if (paddle.in[0] || paddle.in[1]) fr += kToggleResistNm;
-    paddle.w = towardZero(paddle.w + Tm / Jp * dt, fr / Jp * dt);
-    const PaddleView v = paddleView();
-    const bool turning = paddle.w != 0;
-    double a1 = paddle.a + paddle.w * dt;
-    int h[2] = {endHits(v, a1, 0), endHits(v, a1, 1)};
-    if (turning && ((h[0] | h[1]) & 1)) {   // an end would go into the wall: it stops on the wall's top edge, motors stalled
-        a1 = paddle.a; paddle.w = 0;
-        h[0] = endHits(v, a1, 0); h[1] = endHits(v, a1, 1);
-        if (!counters.toggleJamMs++ || !paddle.jamLogged) {
-            paddle.jamLogged = true;
-            event(fmt("\"type\": \"paddle_blocked\", \"rail_gap_in\": %.3f, \"paddle_deg\": %.1f", railGapIn(), paddleDeg()));
-            logLine(fmt("[toggle] paddle BLOCKED by the top edge of the wall at %.0f deg, front rails %.2f in from the wall (needs 0.80)", paddleDeg(), railGapIn()));
-        }
-    }
-    paddle.a = a1;
-    if (turning) {
-        for (int e = 0; e < 2; ++e) {
-            const bool now = h[e] & 2;
-            if (now && !paddle.in[e]) { paddle.in[e] = true; paddle.aIn[e] = paddle.a; paddle.dirIn[e] = paddle.w > 0 ? 1 : -1; }
-            else if (!now && paddle.in[e]) {
-                paddle.in[e] = false;
-                if ((paddle.a - paddle.aIn[e]) * paddle.dirIn[e] < d2r(1.0)) continue;   // backed out the way it came in: no strike
-                const char* col[3] = {"yellow", "blue", "RED"};
-                const int before = toggleState();
-                ++counters.toggleSweeps;
-                event(fmt("\"type\": \"toggle_strike\", \"n\": %d, \"end\": \"%s\", \"state\": \"%s\", \"rail_gap_in\": %.3f", counters.toggleSweeps,
-                          e ? "short" : "long", col[toggleState()], railGapIn()));
-                logLine(fmt("[toggle] strike %d, %s end of the paddle went through the Toggle: %s -> %s", counters.toggleSweeps, e ? "short" : "long",
-                            col[before], col[toggleState()]));
-            }
-        }
-        return;
-    }
-    // not turning: whatever now overlaps got there because the robot moved
-    bool push = (h[0] | h[1]) & 1;
-    for (int e = 0; e < 2; ++e) {
-        if (paddle.in[e] && !(h[e] & 2)) {   // the robot took a stopped paddle out of a part-turned Toggle
-            paddle.in[e] = false;
-            ++counters.togglePartTurned;
-            logLine("[toggle] the paddle had stopped inside the Toggle and the robot has now left: the Toggle was left part-turned (state kept, ASSUMED)");
-        }
-        push = push || ((h[e] & 2) && !paddle.in[e]);
-    }
-    if (!push) return;
-    for (int k = 1; k <= 360; ++k)
-        for (double sgn : {1.0, -1.0}) {
-            const double a = paddle.a + sgn * d2r(0.5 * k);
-            if (endHits(v, a, 0) || endHits(v, a, 1)) continue;
-            if (!counters.togglePushedPaddle++)
-                logLine(fmt("[toggle] the robot drove the idle paddle into the %s; it was turned %.1f deg out of the way (motors coast)",
-                            (h[0] | h[1]) & 1 ? "wall" : "Toggle", sgn * 0.5 * k));
-            paddle.a = a; paddle.in[0] = paddle.in[1] = false;
-            return;
-        }
-}
-}  // namespace
-static void noteFlipStart() {
+static double gearLoss(double tau, double w) { return tau * (tau * w >= 0 ? kGearEff : 1.0 / kGearEff); }
+
+// ================================================================ Toggle pusher and the red wall Toggle
+// 11 Dec: the paddle is gone. A fixed tip stands truth.pusherAheadIn ahead of the front rails, kPusherRightIn right of
+// the centre line, above the wall top.
+// ASSUMED, not from any source: a tip that has gone truth.pushStepIn or more past the Toggle's near edge has turned it
+// exactly one state (yellow -> blue -> red -> yellow), however much deeper it goes, and it has to come all the way out
+// before it can turn it again. A shallower push leaves the Toggle in the state it had.
+static void noteFlipStart() {   // TRUE state at the first push that turned the Toggle
+    if (counters.flipGapIn >= 0) return;
     double lx, ly, rx, ry;
     robotToWorld(kFrontIn, -kHalfWidthIn, lx, ly);
     robotToWorld(kFrontIn, kHalfWidthIn, rx, ry);
-    const double gapPaddle = paddleView().d - (kFrontIn - kPaddleAxisFwdIn);
     const double under = (heldObj >= 0 ? std::min(liftRiseIn(r2d(lift.a)), heldBottom()) : liftRiseIn(r2d(lift.a))) - 0.25;
-    if (!counters.toggleFlips++) {
-        counters.flipGapIn = railGapIn(); counters.flipGapLeftIn = kHalf - ly; counters.flipGapRightIn = kHalf - ry;
-        counters.flipGapPaddleIn = gapPaddle; counters.flipHeadDeg = std::remainder(r2d(body.th), 360.0);
-        counters.flipClawUnderIn = under; counters.flipPaddleDeg = paddleDeg();
-    }
+    counters.flipGapIn = railGapIn(); counters.flipGapLeftIn = kHalf - ly; counters.flipGapRightIn = kHalf - ry;
+    counters.flipHeadDeg = std::remainder(r2d(body.th), 360.0); counters.flipClawUnderIn = under;
     event(fmt("\"type\": \"toggle_flip_start\", \"true\": [%.3f, %.3f, %.2f], \"rail_gap_in\": %.3f, \"rail_gap_left_in\": %.3f, \"rail_gap_right_in\": %.3f, "
-              "\"gap_at_paddle_in\": %.3f, \"paddle_deg\": %.1f, \"lift_deg\": %.1f, \"claw_underside_in\": %.2f, \"speed_in_s\": %.1f",
-              body.x, body.y, r2d(body.th), railGapIn(), kHalf - ly, kHalf - ry, gapPaddle, paddleDeg(), r2d(lift.a), under, std::hypot(body.v, body.vl) / IN));
-    logLine(fmt("[toggle] flip() starts: true (%.2f, %.2f, %.1f), front rails %.2f in from the red wall (left end %.2f, right end %.2f, at the paddle %.2f; "
-                "the paddle works from 0.80 to 1.40), paddle at %.0f deg, lift %.1f deg, claw underside %.2f in up (Toggle top %.2f), still moving %.1f in/s",
-                body.x, body.y, r2d(body.th), railGapIn(), kHalf - ly, kHalf - ry, gapPaddle, paddleDeg(), r2d(lift.a), under, kToggleTopTurningIn,
-                std::hypot(body.v, body.vl) / IN));
+              "\"lift_deg\": %.1f, \"claw_underside_in\": %.2f, \"speed_in_s\": %.1f",
+              body.x, body.y, r2d(body.th), railGapIn(), kHalf - ly, kHalf - ry, r2d(lift.a), under, std::hypot(body.v, body.vl) / IN));
+    logLine(fmt("[toggle] first push: true (%.2f, %.2f, %.1f), front rails %.2f in from the red wall (left end %.2f, right end %.2f), lift %.1f deg, "
+                "claw underside %.2f in up (Toggle top %.2f)",
+                body.x, body.y, r2d(body.th), railGapIn(), kHalf - ly, kHalf - ry, r2d(lift.a), under, kToggleTopTurningIn));
 }
-void toggleReset(double deg) {
-    paddle = Paddle{};
-    paddle.a = d2r(deg);
-    counters.toggleSweeps = counters.toggleFlips = counters.toggleJamMs = counters.toggleStoppedInside = counters.togglePartTurned = 0;
-    counters.togglePushedPaddle = counters.toggleBumpMs = 0;
+static void pusherStep() {
+    double px, py; robotToWorld(kFrontIn + truth.pusherAheadIn, kPusherRightIn, px, py);
+    const double dep = openFloor || std::cos(body.th) < 0.5 || std::fabs(px) > 0.5 * kToggleLenIn ? -1.0 : py - kToggleEdgeY;
+    pusher.in = dep > 0;
+    if (!pusher.in) { pusher.armed = true; return; }
+    if (!pusher.armed || dep < truth.pushStepIn) return;
+    pusher.armed = false;
+    const char* col[3] = {"yellow", "blue", "RED"};
+    const int before = toggleState();
+    noteFlipStart();
+    ++counters.toggleSweeps;
+    event(fmt("\"type\": \"toggle_strike\", \"n\": %d, \"state\": \"%s\", \"rail_gap_in\": %.3f", counters.toggleSweeps, col[toggleState()], railGapIn()));
+    logLine(fmt("[toggle] push %d, the tip is %.2f in into the Toggle: %s -> %s", counters.toggleSweeps, dep, col[before], col[toggleState()]));
+}
+void toggleReset() {
+    pusher = Pusher{};
+    counters.toggleSweeps = counters.toggleFlips = 0;
+    counters.flipGapIn = -1;
 }
 int toggleState() { return counters.toggleSweeps % 3; }
-double paddleDeg() { const double a = std::fmod(r2d(paddle.a), 360.0); return a < 0 ? a + 360.0 : a; }
-double paddleRpm() { return paddle.w * 60.0 / (2 * PI); }
 double railGapIn() { double x, y; robotToWorld(kFrontIn, 0.0, x, y); return kHalf - y; }
 
 // ================================================================ game objects
@@ -1317,7 +1212,7 @@ void worldStep(uint64_t t) {
         }
         lift.maxDeg = std::max(lift.maxDeg, r2d(lift.a));
     }
-    paddleStep(dt);
+    pusherStep();
     // ---- claw rollers and unused motors (free rotors)
     for (int p = 0; p < 32; ++p) {
         MotorDev& m = motor(p);
@@ -1340,7 +1235,7 @@ void worldStep(uint64_t t) {
             m.vel = m.mount * cwm * kCrank * stringRatio(r2d(ca));
             m.pos = m.mount * d2r(crankTurnDeg(r2d(ca)) + truth.liftSlopDeg * std::clamp(ca / d2r(0.5), 0.0, 1.0)) * kCrank;
             continue;
-        } else if (m.mech == 5) m.vel = m.mount * paddle.w * kPaddleRatio;
+        }
         m.pos += m.vel * dt;
     }
     if (!openFloor) { looseStep(); objectsStep(t); }

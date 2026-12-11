@@ -13,7 +13,6 @@ void skillsDr4b() {
 
     skills::markStart();
     skills::resetGoals();
-    toggle::motors().brake();
     localizer.beginSquare(true);
     pros::delay(250);
     localizer.endSquare(180.0, true);
@@ -126,7 +125,7 @@ void skillsDr4b() {
     chassis.waitUntilDone();
     chassis.turnToHeading(0.0f, {.timeout = 899, .velocityExit = 10.0f, .errorExit = 1.5f, .settleTimeMs = 80});
     chassis.moveToPoint(-0.00f, 60.20f, {.timeout = 280, .maxSpeed = 70.0f});
-    skills::toggleVisit(6.50f, 1.08f);
+    skills::toggleVisit(6.50f);
     chassis.moveToPoint(-0.00f, 46.80f, {.timeout = 997, .velocityExit = 35.0f, .errorExit = 3.0f, .forwards = false, .async = true});
     chassis.waitUntil(4.02f);
     skills::liftForGoal(dr4b::kAllianceGoal, 1);

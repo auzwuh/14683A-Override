@@ -37,16 +37,13 @@ namespace skills_ports {
 extern const int kLiftLeft = 7;       // DR4B motor, left tower
 extern const int kLiftRight = -17;    // DR4B motor, right tower. The two are mirrored on one shaft, so one is
                                       // reversed. CHECK which: R1 must raise the lift. If it drives down, move the minus
-extern const int kClawRollers = 6;    // PLACEHOLDER  vertical roller claw motor (was 10, that is an IMU now)
+extern const int kClawRollers = -6;   // PLACEHOLDER  vertical roller claw motor (was 10, that is an IMU now). Reversed 11 Dec
 extern const int kLiftRotation = 3;   // PLACEHOLDER  rotation sensor on the lift's stage-1 bottom pivot (not used while the
                                       // lift reads its motor encoders, dr4b::kUseMotorEncoders)
 extern const int kClawSensor = 8;     // PLACEHOLDER  distance sensor looking across the claw throat
 extern const int kDistFront = 13;     // PLACEHOLDER  wall distance sensor, front
 extern const int kDistLeft = 9;       // wall distance sensor, left side
 extern const int kDistRight = 19;     // wall distance sensor, right side
-extern const int kToggleLeft = -5;    // 5.5 W Toggle spinner motor, left brace
-extern const int kToggleRight = -14;  // 5.5 W Toggle spinner motor, right brace. CHECK: both are reversed here. If the two
-                                      // face each other on one shaft, one of them must NOT be, or they fight
 }  // namespace skills_ports
 
 // Final CAD: both flat under the cross member, 2.0 in behind the traction axle (the robot origin)
@@ -498,9 +495,6 @@ void opcontrol() {
         if (controller.holding(Button::L1)) rclaw::intake();
         else if (controller.holding(Button::L2)) rclaw::motor().move_voltage(-12000);
         else rclaw::hold();
-
-        // Toggle spinner, hold A
-        toggle::spin(controller.holding(Button::A));
 
         const auto [leftOutput, rightOutput] = drive_mix::mix(
             controller.raw().get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y),

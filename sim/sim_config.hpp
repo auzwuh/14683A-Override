@@ -22,8 +22,7 @@
 // |                            |                 | the held Pin) is 1.0 in over the top of the turning    |
 // |                            |                 | Toggle, 14.43 in. Solved on each seed's own lift, the  |
 // |                            |                 | way a team raises it until it clears                   |
-// | toggle::kFlipTurns         | NOT filled      | 2.0 in the code. --flip-turns N sets it from the sim   |
-// |                            |                 | side for the "which value ends red" sweep only         |
+// | toggle::kPushes            | NOT filled      | 2 in the code. --pushes N sets it from the sim side    |
 // | dr4b::kGoalTopIn[Tall]     | 8.77 in         | ATTICUS draw.py Tall Goal height                       |
 // | dr4b::kSeatIn[Tall]        | 5.605 in        | 8.77 - 3.165 nest                                      |
 // | rclaw::kSeesObjectMm       | 70 mm           | between seated (40) and an empty throat (over 100)     |
@@ -49,7 +48,7 @@
 // FINAL CAD (dr4b (2).step, CAD_FACTS.md). Changed from it: lift lengths and rest directions,
 // rear contact 7.05 (and the raised lift's overhang), wall top 11.58, tracking wheel offset
 // +0.364, lift top stop 105, the body origin and turning centre on the traction axle
-// (kAxleFwdIn, kPivotFwdIn), and the whole Toggle spinner / Toggle prism block. Checked against
+// (kAxleFwdIn, kPivotFwdIn), and the Toggle prism block (the Toggle spinner that was here went on 11 Dec). Checked against
 // it and left: front rail 8.0, half width 6.8, track 10.63 (CAD 10.616), wheels 2.75 and 2.0 in,
 // 36:48 drive, 4:1 lift crank (the CAD shows 12T:48T only), front omni axle 5.0, sensor mounts
 // (planned spots 7.75 / 0.5 ahead of the frame centre, no sensor in the CAD; the new brace and
@@ -58,7 +57,7 @@
 // masses, CG (at the frame centre), friction.
 //
 // Sweep-only flags that set ROBOT constants from the sim side (never part of an "as written" run):
-// --flip-turns N (toggle::kFlipTurns), --close-lead IN / --close-mv MV / --close-slow-mv MV
+// --pushes N (toggle::kPushes), --close-lead IN / --close-mv MV / --close-slow-mv MV
 // (WallLocalizer::kCloseLeadIn / kCloseMv / kCloseSlowMv). Ablation: --no-claw-wall lets the claw pass
 // through walls and the Toggle again, as the pre-CAD sim did.
 //
@@ -217,25 +216,14 @@ constexpr double kLiftTopDeg = 98.0;   // was 105.0 before the string: the strok
 constexpr double kSwayHz = 3.0, kSwayZeta = 0.15, kSwayFullRiseIn = 30.0;   // ASSUMED fore-aft sway of the raised claw
                                             // under chassis acceleration (1 mode, deflection grows with lift height)
 
-// ---- Toggle spinner (final CAD, robot frame: forward, up, right of the FRAME centre) and the Toggle on the red wall
-// Only the RIGHT side is assembled in the CAD: the right 5.5 W motor chain-drives the one paddle. The left motor has a
-// sprocket but no chain, 18T or paddle, so in the sim it spins free (the robot code also treats the two as not linked).
-constexpr double kPaddleAxisFwdIn = 7.628, kPaddleAxisUpIn = 13.004;   // 18T sprocket axis, on the right tower plates
-constexpr double kPaddleRightLoIn = 5.38, kPaddleRightHiIn = 7.41;     // the paddle occupies this band (right side only)
-constexpr double kPaddleLongIn = 1.847, kPaddleShortIn = 1.355;        // radius of its two ends about that axis
-constexpr double kPaddleRatio = 18.0 / 8.0;      // motor turns per paddle turn (CAD tooth count; the CAD sprockets cannot mesh as drawn)
-constexpr double kPaddleCadDeg = 9.2;            // long end direction in the CAD pose (0 = forward, 90 = up): tip at forward 9.451, up 13.3
-constexpr double kPaddleParkDeg = 180.0;         // where the paddle starts: long end BACK, as skills_support.hpp tells the team to park it
-constexpr double kPaddleParkErrDeg = 30.0;       // parked by hand, so +- this per seed (ASSUMED). Nothing in the code homes it. --paddle-deg DEG
-constexpr double kToggleMotorStallNm = 0.5;      // 5.5 W motor: published 0.5 N m stall, 200 rpm free, 900 ticks/rev
-constexpr double kPaddleJ = 1.0e-4;              // kg m^2 at the paddle shaft (paddle, 18T, chain). ASSUMED
-constexpr double kToggleResistNm = 0.25;         // torque at the paddle shaft that turning the Toggle costs while an end is in it.
-                                                 // ASSUMED (about 5 N at the tip); the one 5.5 W motor stalls at 1.1 N m there
+// ---- Toggle pusher (11 Dec) and the Toggle on the red wall
+// The paddle and its two 5.5 W motors are gone. A fixed piece stands in the same place, top front on the right.
+// ASSUMED from the old CAD (the paddle's long end pointing forward). MEASURE the real one.
+constexpr double kPusherAheadIn = 1.475;   // tip ahead of the front rails. --pusher-ahead IN
+constexpr double kPusherRightIn = 6.40;    // tip right of the centre line. About 13.0 in up, over the wall top (11.58), so the wall does not stop it
+constexpr double kPushStepIn = 0.60;       // ASSUMED, not from any source: the tip this far past the Toggle's near edge has turned it one state. --push-step IN
 constexpr double kMovePosKp = 10.0;              // move_relative: target speed = this x position error (1/s), capped at the
                                                  // commanded rpm. ASSUMED stand-in for the V5 firmware profile
-// Robot parts at Toggle height that meet the Toggle before the rails meet the wall: {radius about the paddle axis, right}.
-// Chain on the 18T (reaches forward 8.86) and the tower plates' rounded nose (8.13). Right side only, as in the CAD.
-constexpr double kToggleBumpers[2][2] = {{1.235, 5.42}, {0.5, 4.30}};
 // The Toggle: three-sided prism on top of the red wall, 25.8 in long, centred on the wall centre. Turning axis 1.246 in
 // beyond the wall's inner face and 13.244 in up, circumradius 1.188, one edge toward the field at rest (0.06 in beyond the
 // wall face). Spans up 12.22 to 14.27 at rest, 12.06 to 14.43 while turning.

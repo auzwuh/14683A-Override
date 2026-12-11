@@ -68,8 +68,7 @@ void applyWiring() {
     for (int i = 0; i < 2; ++i) { wiring.left[i] = std::abs(l.at(i)); wiring.right[i] = std::abs(r.at(i)); }
     // absolute ports: a negative port is the PROS reversed flag, which motorRegister() takes from the robot's own constructor
     wiring.lift[0] = std::abs(skills_ports::kLiftLeft); wiring.lift[1] = std::abs(skills_ports::kLiftRight);
-    wiring.toggle[0] = std::abs(skills_ports::kToggleLeft); wiring.toggle[1] = std::abs(skills_ports::kToggleRight);
-    wiring.claw = skills_ports::kClawRollers;
+    wiring.claw = std::abs(skills_ports::kClawRollers);
     wiring.rot = verticalEncoder.get_port();
     wiring.imu[0] = 10; wiring.imu[1] = 20;   // main.cpp kImuPortA / kImuPortB (file-local constants there)
     wiring.dist[0] = skills_ports::kDistFront; wiring.dist[1] = skills_ports::kDistLeft;
@@ -86,7 +85,7 @@ void applyRobotConstants() {
     if (opt.liftKp >= 0) {   // --lift-gains kP,kD,kI[,kG scale]
         dr4b::kP = opt.liftKp; dr4b::kD = opt.liftKd; dr4b::kI = opt.liftKi; dr4b::kG *= opt.liftKgScale;
     }
-    // kToggleUp = "claw and held Pin clear above the wall and Toggle while the paddle spins". A team raises the lift
+    // kToggleUp = "claw and held Pin clear above the wall and Toggle while the pusher turns it". A team raises the lift
     // until the claw clears the turning Toggle by about an inch, so it is solved on THIS seed's lift: the encoder angle
     // (arm angle + slop) that puts the claw underside (0.25 in below the held Pin) kToggleClearIn over the top of the
     // turning Toggle, 14.43 in.
@@ -101,9 +100,9 @@ void applyRobotConstants() {
     };
     const double toggleUpRise = simcfg::kToggleTopTurningIn + simcfg::kToggleClearIn + dr4b::kClawBelowObjIn;
     dr4b::kToggleUp = encoderDegForRise(toggleUpRise);
-    if (opt.flipTurns >= 0) {   // sweep only: which kFlipTurns would end red
-        toggle::kFlipTurns = opt.flipTurns;
-        logLine(fmt("[sim] EXPERIMENT: toggle::kFlipTurns set to %.2f from the sim side (the code has 2.0)", opt.flipTurns));
+    if (opt.pushes >= 0) {   // sweep only
+        toggle::kPushes = static_cast<int>(opt.pushes);
+        logLine(fmt("[sim] EXPERIMENT: toggle::kPushes set to %d from the sim side (the code has 2)", toggle::kPushes));
     }
     if (opt.closeLeadIn >= 0 || opt.closeMv >= 0 || opt.closeSlowMv >= 0) {   // sweep only: which closeToWall() values would do better
         if (opt.closeLeadIn >= 0) localizer.kCloseLeadIn = opt.closeLeadIn;
@@ -133,11 +132,11 @@ void applyRobotConstants() {
                     kTunedAngular.proportional.final, kTunedAngular.kI, kTunedAngular.kD, kTunedAngular.integralRange, kTunedAngular.derivativeAlpha));
     } else logLine("[sim] drive PID gains: as in src/main.cpp (lateral Kp 5.73 kI 0.88 kD 0.01, angular Kp 2.6..4.6 kD 0.157)");
     logLine(fmt("[sim] robot constants: kP %.2f kD %.3f kG %.2f kTol %.1f kCarry %.0f kToggleUp %.1f (Pin bottom %.2f in up, claw underside %.2f) "
-                "TallTop %.2f TallSeat %.3f kSeesObjectMm %.0f bias {%.3f %.3f %.3f} bumpers %.2f/%.2f | as the code has them: kFlipTurns %.2f, "
+                "TallTop %.2f TallSeat %.3f kSeesObjectMm %.0f bias {%.3f %.3f %.3f} bumpers %.2f/%.2f | as the code has them: kPushes %d, kPushGapIn %.2f, "
                 "kCloseMv %d, kCloseSlowMv %d, kCloseLeadIn %.2f",
                 dr4b::kP, dr4b::kD, dr4b::kG, dr4b::kTolDeg, dr4b::kCarry, dr4b::kToggleUp, toggleUpRise, toggleUpRise - dr4b::kClawBelowObjIn,
                 dr4b::kGoalTopIn[2], dr4b::kSeatIn[2], rclaw::kSeesObjectMm, truth.calBias[0], truth.calBias[1],
-                truth.calBias[2], localizer.kFrontBumperIn, localizer.kBackBumperIn, toggle::kFlipTurns, localizer.kCloseMv, localizer.kCloseSlowMv,
+                truth.calBias[2], localizer.kFrontBumperIn, localizer.kBackBumperIn, toggle::kPushes, toggle::kPushGapIn, localizer.kCloseMv, localizer.kCloseSlowMv,
                 localizer.kCloseLeadIn));
 }
 
@@ -399,19 +398,17 @@ const char* B(bool b) { return b ? "true" : "false"; }
           "+8 if any part of the robot is over the Midfield diamond at 60 s. 'points' also requires the red-wall Toggle to be red "
           "for the two Goals in that Quadrant (G1, G2); Tall Goal Pins always count (ownership rule not in any source). 'points_if_owned' ignores the Toggle. "
           "Pins already on a Goal at the start are not counted. ASSUMPTIONS, not findings: any object seats on any stack or bare Goal base; an object must be "
-          "released with its bottom at or above the top of what is on the Goal; every paddle end that passes through the Toggle moves it exactly one state "
+          "released with its bottom at or above the top of what is on the Goal; every push of the fixed pusher far enough into the Toggle moves it exactly one state "
           "(yellow, blue, red, yellow...); a stack that gets hit keeps its Pins. Scored with the robot at rest after the 60 s cut.\",\n";
     const char* toggleCol[3] = {"yellow", "blue", "red"};
-    js << "  \"toggle\": {\"end_state\": \"" << toggleCol[toggleState()] << "\", \"paddle_strikes\": " << counters.toggleSweeps << ", \"flip_calls\": "
-       << counters.toggleFlips << ", \"true_rail_gap_at_flip_in\": " << counters.flipGapIn << ", \"true_gap_at_the_paddle_in\": " << counters.flipGapPaddleIn
-       << ", \"rail_gap_left_right_in\": [" << counters.flipGapLeftIn << ", " << counters.flipGapRightIn << "], \"true_heading_at_flip_deg\": "
-       << counters.flipHeadDeg << ", \"claw_underside_at_flip_in\": " << counters.flipClawUnderIn << ", \"paddle_start_deg\": " << truth.paddleDeg0
-       << ", \"paddle_deg_at_flip\": " << counters.flipPaddleDeg << ",\n    \"close_to_wall\": {\"by_front_sensor\": " << counters.closeSensor
+    js << "  \"toggle\": {\"end_state\": \"" << toggleCol[toggleState()] << "\", \"pushes\": " << counters.toggleSweeps << ", \"visits\": "
+       << counters.toggleFlips << ", \"true_rail_gap_at_first_push_in\": " << counters.flipGapIn
+       << ", \"rail_gap_left_right_in\": [" << counters.flipGapLeftIn << ", " << counters.flipGapRightIn << "], \"true_heading_at_first_push_deg\": "
+       << counters.flipHeadDeg << ", \"claw_underside_at_first_push_in\": " << counters.flipClawUnderIn << ", \"pusher_ahead_of_rails_in\": " << truth.pusherAheadIn
+       << ",\n    \"close_to_wall\": {\"by_front_sensor\": " << counters.closeSensor
        << ", \"by_odometry\": " << counters.closeOdom << ", \"skipped\": " << counters.closeSkipped << ", \"true_rail_gap_after_in\": " << counters.closeGapIn
-       << "}, \"paddle_blocked_by_wall_ms\": " << counters.toggleJamMs << ", \"chain_or_plates_on_toggle_ms\": " << counters.toggleBumpMs
-       << ", \"claw_or_object_on_wall_or_toggle_ms\": " << counters.clawWallMs << ", \"flip_ended_inside_toggle\": " << counters.toggleStoppedInside
-       << ", \"idle_paddle_pushed_by_robot\": " << counters.togglePushedPaddle
-       << ",\n    \"note\": \"gap -1 = never called. One paddle end reaches the Toggle from 0.92 to 1.41 in, both ends inside 0.92, the wall blocks the paddle inside 0.80\"},\n";
+       << "}, \"claw_or_object_on_wall_or_toggle_ms\": " << counters.clawWallMs
+       << ",\n    \"note\": \"gap -1 = never pushed. ASSUMED: the tip " << truth.pushStepIn << " in into the Toggle turns it one state\"},\n";
     js << "  \"points\": " << pointsAtEnd << ", \"points_if_owned\": " << pointsIfOwned << ", \"pins_seated\": " << pinsAtEnd
        << ", \"pins_owned\": " << pinsOwnedAtEnd << ", \"toggle_sweeps\": " << counters.toggleSweeps << ", \"midfield_at_end\": " << B(midfieldAtEnd) << ",\n";
     js << "  \"route_end_s\": " << (autonReturned ? (autonReturned - autonStart) / 1000.0 : -1.0)
@@ -502,12 +499,9 @@ const char* B(bool b) { return b ? "true" : "false"; }
        << "\nscrub_in " << truth.scrubLeverIn << "\nplacements " << placeRecs.size()
        << "\ntoggle_state " << toggleState() << "\ntoggle_red " << (toggleState() == 2) << "\ntoggle_flips " << counters.toggleFlips
        << "\nclose_sensor " << counters.closeSensor << "\nclose_odom " << counters.closeOdom << "\nclose_skipped " << counters.closeSkipped
-       << "\ntoggle_jam_ms " << counters.toggleJamMs << "\ntoggle_bump_ms " << counters.toggleBumpMs << "\nclaw_wall_ms " << counters.clawWallMs
-       << "\nflip_inside " << counters.toggleStoppedInside << "\n";
-    if (counters.toggleFlips)   // only runs that reached flip(), so the aggregate's min / median / max are over those
-        kv << "flip_gap " << counters.flipGapIn << "\nflip_gap_paddle " << counters.flipGapPaddleIn << "\nflip_head_deg " << counters.flipHeadDeg
-           << "\nflip_gap_in_window " << (counters.flipGapPaddleIn >= 0.92 && counters.flipGapPaddleIn <= 1.41)
-           << "\nflip_claw_under " << counters.flipClawUnderIn << "\n";
+       << "\nclaw_wall_ms " << counters.clawWallMs << "\n";
+    if (counters.flipGapIn >= 0)   // only runs where a push turned the Toggle, so the aggregate's min / median / max are over those
+        kv << "flip_gap " << counters.flipGapIn << "\nflip_head_deg " << counters.flipHeadDeg << "\nflip_claw_under " << counters.flipClawUnderIn << "\n";
     if (counters.closeGapIn >= 0) kv << "close_gap " << counters.closeGapIn << "\n";
     for (const auto& p : placeRecs) kv << "place_" << p.n << " " << p.ok << " " << p.radial << " " << (p.goal == "-" ? std::string("empty_claw") : p.goal.substr(0, p.goal.find(" "))) << "\n";
     std::ofstream(base + "summary_" + opt.tag + ".kv") << kv.str();
@@ -808,9 +802,10 @@ const Knob kKnobs[] = {
     {"--grab-ahead", &Options::grabAheadIn, "grabahead"}, {"--grab-lat", &Options::grabLatIn, "grablat"},
     {"--release-ms", &Options::releaseMs, "relms"},      {"--release-fwd", &Options::releaseFwdIn, "relfwd"},
     {"--capture-r", &Options::captureR, "capr"},
-    {"--pivot-fwd", &Options::pivotFwdIn, "pivot"},      {"--paddle-deg", &Options::paddleDeg, "paddle"},
+    {"--pivot-fwd", &Options::pivotFwdIn, "pivot"},      {"--pusher-ahead", &Options::pusherAheadIn, "pusherahead"},
+    {"--push-step", &Options::pushStepIn, "pushstep"},
     {"--cg-fwd", &Options::cgFwdIn, "cg"},
-    {"--flip-turns", &Options::flipTurns, "flipturns"}, {"--close-lead", &Options::closeLeadIn, "closelead"},
+    {"--pushes", &Options::pushes, "pushes"}, {"--close-lead", &Options::closeLeadIn, "closelead"},
     {"--close-mv", &Options::closeMv, "closemv"},       {"--close-slow-mv", &Options::closeSlowMv, "closeslowmv"},
 };
 const Knob* knobFor(const std::string& flag) {
@@ -898,8 +893,8 @@ int main(int argc, char** argv) {
                          "             [--imu-gain G] [--loader-x IN] [--auton-ms MS] [--imu-b-missing]\n"
                          "  truth knobs (FLAG VALUE, see sim_config.hpp): --scrub IN  --drive-fric N  --imu-jitter MS  --imu-phase-b MS  --imu-b-drop S\n"
                          "             --pitch IN  --lift-err DEG  --lift-slop DEG  --lift-bands NM  --band-count N  --rigid-string 1  --grab-ahead IN  --grab-lat IN\n"
-                         "             --release-ms MS  --release-fwd IN  --capture-r IN  --pivot-fwd IN  --cg-fwd IN  --paddle-deg DEG\n"
-                         "  robot constants, sweep only: --flip-turns N (toggle::kFlipTurns)  --close-lead IN  --close-mv MV  --close-slow-mv MV\n"
+                         "             --release-ms MS  --release-fwd IN  --capture-r IN  --pivot-fwd IN  --cg-fwd IN  --pusher-ahead IN  --push-step IN\n"
+                         "  robot constants, sweep only: --pushes N (toggle::kPushes)  --close-lead IN  --close-mv MV  --close-slow-mv MV\n"
                          "  other:     [--out DIR] [--repo DIR] [--watchdog-ms MS] [--watchdog-demo]\n");
             return 2;
         }

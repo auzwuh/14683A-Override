@@ -402,11 +402,12 @@ void pivotCheck() {
     }
 }
 
-// Toggle approach and spinner, at the route's own numbers: pre-gap pose (0, 60.71, 0) = front rails 3.0 in from the red
-// wall, localizer.closeToWall(6.50, 1.15), toggle::flip(). Lift at kToggleUp holding the Pin, as in the route.
+// Toggle approach and pusher, at the route's own numbers: pre-gap pose (0, 60.71, 0) = front rails 3.0 in from the red
+// wall, one push by localizer.closeToWall(6.50, toggle::kPushGapIn), then the whole skills::toggleVisit(). Lift at
+// kToggleUp holding the Pin, as in the route.
 void toggleChecks() {
     openFloor = false;
-    const double preY = 60.71, railIn = 6.50, gapIn = 1.15;
+    const double preY = 60.71, railIn = 6.50, gapIn = toggle::kPushGapIn;
     const char* col[3] = {"yellow", "blue", "RED"};
     dr4b::to(dr4b::kToggleUp);
     dr4b::waitSettled(3000);
@@ -422,67 +423,40 @@ void toggleChecks() {
         pros::delay(40);
         chassis.setPose(0, preY + c.odomErr, 0);
         pros::delay(150);
-        toggleReset(simcfg::kPaddleParkDeg);
-        const int bump0 = counters.toggleBumpMs, claw0 = counters.clawWallMs, s0 = counters.closeSensor, o0 = counters.closeOdom;
+        toggleReset();
+        const int claw0 = counters.clawWallMs, s0 = counters.closeSensor, o0 = counters.closeOdom;
         const double gap0 = railGapIn();
         const uint32_t t0 = pros::millis();
         const bool ok = localizer.closeToWall(railIn, gapIn);
         const uint32_t dur = pros::millis() - t0;
         pros::delay(150);
         const double gap = railGapIn();
-        const bool in = gap >= 0.92 && gap <= 1.41;
-        std::string flipTxt;
-        int state = -1;
-        if (c.odomErr == 0.0) {   // then the route spins the paddle
-            const uint32_t f0 = pros::millis();
-            toggle::flip();
-            pros::delay(200);
-            state = toggleState();
-            flipTxt = fmt(" | toggle::flip() from there: %d strike(s), Toggle ends %s, %u ms, paddle blocked by the wall %d ms, claw underside %.2f in up (Toggle top %.2f)",
-                          counters.toggleSweeps, col[state], pros::millis() - f0, counters.toggleJamMs, counters.flipClawUnderIn, simcfg::kToggleTopTurningIn);
-        }
-        row(c.id, fmt("localizer.closeToWall(%.2f, %.2f) from the route's pre-gap pose (0, %.2f, 0), TRUE rail gap %.2f in; %s; odometry %s", railIn, gapIn, preY,
-                      gap0, c.sensor ? "front sensor calibrated" : "NO usable front sensor (biasIn NAN)",
+        const bool in = std::fabs(gap - gapIn) <= 0.25;
+        row(c.id, fmt("localizer.closeToWall(%.2f, %.2f), one push, from the route's pre-gap pose (0, %.2f, 0), TRUE rail gap %.2f in; %s; odometry %s", railIn, gapIn,
+                      preY, gap0, c.sensor ? "front sensor calibrated" : "NO usable front sensor (biasIn NAN)",
                       c.odomErr == 0.0 ? "exact" : fmt("%.2f in %s the wall than the truth", std::fabs(c.odomErr), c.odomErr > 0 ? "nearer" : "further from").c_str()),
-            fmt("%s, used %s, %u ms; TRUE rail gap now %.2f in (%s), heading %.2f deg; chain / plates on the Toggle %d ms, claw on the wall or Toggle %d ms%s",
+            fmt("%s, used %s, %u ms; TRUE rail gap now %.2f in, heading %.2f deg; pushes that turned the Toggle %d (it is %s), claw on the wall or Toggle %d ms",
                 ok ? "returned true" : "SKIPPED", counters.closeSensor > s0 ? "the front sensor" : counters.closeOdom > o0 ? "ODOMETRY" : "nothing", dur, gap,
-                in ? "inside 0.92 to 1.41" : "OUTSIDE 0.92 to 1.41", std::remainder(trueDeg(), 360.0), counters.toggleBumpMs - bump0, counters.clawWallMs - claw0,
-                flipTxt.c_str()),
-            c.judge == 1 ? (c.odomErr == 0.0 ? "gap inside the single-strike window 0.92 to 1.41 in, and the Toggle ends red" : "gap inside 0.92 to 1.41 in")
-                         : "informational: without the sensor the odometry error goes straight into the gap",
-            c.judge == 1 ? (in && (state < 0 || state == 2)) : -1);
+                std::remainder(trueDeg(), 360.0), counters.toggleSweeps, col[toggleState()], counters.clawWallMs - claw0),
+            c.judge == 1 ? "gap within 0.25 in of the target, and the Toggle turned one state" : "informational: without the sensor the odometry error goes straight into the gap",
+            c.judge == 1 ? (in && counters.toggleSweeps == 1) : -1);
     }
     localizer.mounts[0].biasIn = bias;
-    // what flip() does at each true gap, and from each paddle start angle (ASSUMED: one strike = one state)
-    std::string out;
-    // (the chain stops the rails at 0.78 in inside the Toggle's span, so the sweep starts there)
-    for (int g = 80; g <= 150; g += 5) {
-        driveRaw(0, 0);
-        worldTeleport(0, simcfg::kHalf - railIn - g / 100.0, 0);
-        pros::delay(100);
-        toggleReset(simcfg::kPaddleParkDeg);
-        toggle::flip();
-        pros::delay(150);
-        out += fmt("%s%.2f: %d -> %s%s", out.empty() ? "" : ", ", counters.flipGapIn, counters.toggleSweeps, col[toggleState()],
-                   counters.toggleJamMs ? " (paddle BLOCKED by the wall)" : counters.toggleStoppedInside ? " (ended inside the Toggle)" : "");
-    }
-    row("t3", fmt("toggle::flip() (kFlipTurns %.1f) with the robot standing at each TRUE rail gap, paddle parked back: strikes -> Toggle end state. "
-                  "ASSUMED: every paddle end through the Toggle = one state", toggle::kFlipTurns), out,
-        "red needs 2 strikes (or 5): one end per turn. CAD arithmetic: 0.92 to 1.41 in", -1);
-    out.clear();
-    for (double a : {0.0, 9.2, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0}) {
-        driveRaw(0, 0);
-        worldTeleport(0, simcfg::kHalf - railIn - gapIn, 0);
-        pros::delay(100);
-        toggleReset(a);
-        pros::delay(50);
-        toggle::flip();
-        pros::delay(150);
-        out += fmt("%s%.0f deg: %d -> %s%s", out.empty() ? "" : ", ", a, counters.toggleSweeps, col[toggleState()],
-                   counters.toggleStoppedInside ? " (the robot pushed the idle paddle against the Toggle, and flip() ended with it inside the Toggle)" : "");
-    }
-    row("t4", "toggle::flip() at a TRUE rail gap of 1.15 in from each paddle start angle (0 = long end forward, 9 = the CAD pose, 180 = parked back as the header asks). "
-              "Nothing in the code homes the paddle", out, "informational", -1);
+    // the whole visit, as the route calls it
+    driveRaw(0, 0);
+    worldTeleport(0, preY, 0);
+    pros::delay(40);
+    chassis.setPose(0, preY, 0);
+    pros::delay(150);
+    toggleReset();
+    const uint32_t v0 = pros::millis();
+    skills::toggleVisit(railIn);
+    const uint32_t vdur = pros::millis() - v0;
+    pros::delay(150);
+    row("t3", fmt("skills::toggleVisit(%.2f) from the pre-gap pose: toggle::kPushes %d, push gap %.2f in, back gap %.2f in. ASSUMED: the tip, %.2f in ahead of "
+                  "the rails, %.2f in into the Toggle = one state", railIn, toggle::kPushes, toggle::kPushGapIn, toggle::kBackGapIn, truth.pusherAheadIn, truth.pushStepIn),
+        fmt("%d push(es) turned the Toggle, it ends %s, %u ms, TRUE rail gap now %.2f in", counters.toggleSweeps, col[toggleState()], vdur, railGapIn()),
+        "one state per push", counters.toggleSweeps == toggle::kPushes);
     driveRaw(0, 0);
     worldTeleport(0, 40, 0);
     pros::delay(40);

@@ -6,7 +6,7 @@ namespace sim {
 struct Truth {
     double mu = 0.9, rollResist = 0.03;
     double wheelDia = 2.0, wheelOffset = 0.364;  // tracking wheel (truth)
-    double rearIn = 7.05, loaderX = 58.80, scrubLeverIn = 0.25, pivotFwdIn = 1.5, cgFwdIn = 1.5, paddleDeg0 = 180.0;
+    double rearIn = 7.05, loaderX = 58.80, scrubLeverIn = 0.25, pivotFwdIn = 1.5, cgFwdIn = 1.5, pusherAheadIn = 1.475, pushStepIn = 0.60;
     double mount[3][4] = {};                     // right, forward, angle, height (truth)
     double calBias[3] = {};                      // biasIn a printReadings calibration gives
     double imuGain[2] = {1.0, 1.0};              // raw degrees each IMU reports per real degree (truth)
@@ -31,13 +31,12 @@ struct Counters {
     int resetApplied = 0, resetSkipped = 0, resetMountOk = 0, resetMountReject = 0, resetMountSkip = 0;
     int squares = 0, liftNotSettled = 0, gripNotSeen = 0, gripOk = 0, untunedTargets = 0, preflightMissing = 0;
     int toggleSweeps = 0, parkAtMs = 0;   // parkAtMs: sim time of the "parking in the Midfield" line, 0 = never
-    // Toggle spinner. toggleSweeps = paddle ends that went through the Toggle (one state each, ASSUMED)
-    int toggleFlips = 0, toggleJamMs = 0, toggleStoppedInside = 0, togglePartTurned = 0, togglePushedPaddle = 0;
-    int toggleBumpMs = 0, clawWallMs = 0;   // ms the chain / plates pressed on the Toggle, ms the claw or held object pressed on a wall or the Toggle
+    // Toggle pusher. toggleSweeps = pushes that turned the Toggle (one state each, ASSUMED), toggleFlips = toggleVisit() calls that got to push
+    int toggleFlips = 0;
+    int clawWallMs = 0;   // ms the claw or held object pressed on a wall or the Toggle
     int closeSensor = 0, closeOdom = 0, closeSkipped = 0;   // localizer.closeToWall(): measured by the front sensor / by odometry / gave up
     double closeGapIn = -1;                 // TRUE rail gap (centre line) when the first closeToWall() printed its result
-    double flipGapIn = -1, flipGapLeftIn = -1, flipGapRightIn = -1, flipGapPaddleIn = -1, flipHeadDeg = 0, flipClawUnderIn = 0,
-           flipPaddleDeg = 0;             // TRUE state when the first toggle::flip() started (gap -1 = never called)
+    double flipGapIn = -1, flipGapLeftIn = -1, flipGapRightIn = -1, flipHeadDeg = 0, flipClawUnderIn = 0;   // TRUE state at the first push that turned the Toggle (gap -1 = never)
     int setPoseRoute = 0, setPoseReset = 0, setPoseTrack = 0, setPoseSquare = 0;
     int grabs = 0, grabMiss = 0, tipped = 0, releases = 0, loosePushed = 0;
     int imuTicks = 0, imuDisagree = 0;   // robot reads of both IMUs, and how many of them differ by more than the fusion gate
@@ -74,10 +73,8 @@ std::vector<GoalResult> goalResults();
 int pinsScored(bool applyToggle);
 int fivesScored();
 bool holdingObject();
-void toggleReset(double paddleDeg);   // selftest: Toggle back to yellow, paddle at this angle, counters cleared
+void toggleReset();                   // selftest: Toggle back to yellow, counters cleared
 int toggleState();                    // 0 yellow, 1 blue, 2 red
-double paddleDeg();                   // long end direction, 0 = forward, 90 = up
-double paddleRpm();
 double railGapIn();                   // TRUE gap, front rail ends (centre line) to the red wall
 std::string looseSummary();
 }  // namespace sim

@@ -52,7 +52,7 @@ inline uint32_t elapsedMs() { return pros::millis() - startMs(); }
 
 
 // Devices are defined in main.cpp (ports live there).
-extern arc::MotorGroup liftMotors, clawRollers;
+extern arc::MotorGroup liftMotors, clawRollers, toggleMotors;
 extern pros::Rotation liftRotation;
 extern pros::Distance clawSensor, frontDist, leftDist, rightDist;
 
@@ -83,8 +83,8 @@ inline double kCarry = 4.0;       // STARTING VALUE. travel height with a held o
                                   // corners are then 11.7 in from the origin, and the Loader lane turns are 12.4 in from the wall
 inline double kPreRaise = 4.0;    // STARTING VALUE. Was 18, a head start for tall stacks on the way out of the Loader. At 18 deg the
                                   // lift's back corners now reach 12.5 in and scrape the wall on the Loader lane turn. Keep it at kCarry
-inline double kToggleUp = 40.0;   // STARTING VALUE (Pin bottom 15.7 in up, 1 in over the turning Toggle). Was 38.4 with the 13.5 in arm. claw and held Pin clear above the wall and Toggle while the pusher turns it
-                                  // (Toggle top 14.3 in up, 14.4 as it turns)
+inline double kToggleUp = 40.0;   // STARTING VALUE (Pin bottom 15.7 in up, 1 in over the turning Toggle). Was 38.4 with the 13.5 in arm. claw and held Pin clear above the wall and Toggle while the paddle spins
+                                  // (Toggle top 14.3 in up, 14.4 as it turns, paddle sweeps to 14.9 on the right)
 // Goal placements used by the skills route, in route order. Filled by
 // computeRouteTargets() from the stacking model below, do not type them in.
 inline double kShort[6] = {NAN, NAN, NAN, NAN, NAN, NAN};     // Short Goal, placement 1..
@@ -255,9 +255,10 @@ enum Held { kPin = 0, kCupPin = 1 };
 inline std::vector<std::pair<double, double>> kLiftTable = {};
 // Side view. Directions in deg, 0 = forward, 90 = up. CHECK both rest directions with an angle
 // gauge on the built robot, or fill kLiftTable instead.
-// 8 Dec: stage 2 (the long arm) is 12.5 in, 25 hole spaces. It was 13.5 (27): the robot was oversize, and 1 in off this
-// arm brings the claw 0.85 in back. It also puts the claw 0.53 in higher with the lift down and the top 0.9 in lower.
-// kClawReachIn, kGoalMinIn and kToggleUp below moved with it. MEASURE the built arm, pivot to pivot.
+// 8 Dec: stage 2 (the long arm) is 12.5 in, 25 hole spaces, bars of 28 and 26 holes (Austin, 15 Dec: that is what is
+// on the robot). It was 13.5 (27): the robot was oversize, and 1 in off this arm brings the claw 0.85 in back. It also
+// puts the claw 0.53 in higher with the lift down and the top 0.9 in lower.
+// kClawReachIn and kToggleUp below moved with it. MEASURE the built arm, pivot to pivot.
 inline double kL1In = 11.0, kL2In = 12.5;     // stage lengths, hole to hole (22 and 25 holes)
 // 19 Nov, Austin's CAD: the lift rests with stage 2's lower bars on the 4.35 in standoff on the
 // crank axle. Stage 1 is then 33 deg below level and stage 2 32.17 deg below level (the two are
@@ -420,18 +421,46 @@ inline void computeRouteTargets() {
 }
 }  // namespace dr4b
 
-// ============================================================ Toggle pusher
-// A fixed piece at the top front of the robot, on the right, where the paddle was
-// (11 Dec, the two 5.5 W motors are gone). The robot drives it into the Toggle and
-// backs it out again, one step of the Toggle per push. It works from the FRONT only.
+// ============================================================ Toggle spinner
+// Two 5.5 W motors on the 45 deg braces chain-drive a paddle at the top front of
+// the robot (final CAD: 8T to 18T, paddle axis 13.0 in up, on the right; the left
+// one is not assembled in the CAD). It works from the FRONT only. The long end of
+// the paddle reaches the Toggle with the front rails 0.8 to 1.4 in from the wall,
+// and inside 0.92 the short end hits it too. Closer than 0.78 the chain jams on
+// the Toggle. Before a run park the paddle with its long end pointing BACK:
+// flip() turns whole turns, so it ends where it started.
 namespace toggle {
-inline int kPushes = 2;            // STARTING VALUE. Pushes per visit (TUNE on a field until the Toggle ends on our colour:
-                                   // yellow to red was 2 steps with the paddle, 1 if a push turns it the other way)
-inline double kPushGapIn = 0.30;   // STARTING VALUE. Front rails this far from the wall at the end of a push (TUNE: as far
-                                   // out as still turns the Toggle one step every time)
-inline double kBackGapIn = 2.0;    // STARTING VALUE. Front rails this far from the wall between two pushes, so the tip is
-                                   // out of the Toggle and it settles. MEASURE the tip: this is 0.5 in more than it stands
-                                   // ahead of the front rails (taken as 1.5 in)
+inline double kMotorTurnsPerPaddleTurn = 18.0 / 8.0;   // CHECK the real sprockets
+inline double kFlipTurns = 2.0;   // paddle turns per skills visit (TUNE until the Toggle ends red; yellow to red is 2 steps)
+inline int kRpm = 200;            // 5.5 W motor speed. Flip the port signs if it spins the wrong way
+inline double kFlipReturnTurns = 1.75;   // flip() hands back control once the paddle has turned this far and lets it park
+                                        // by itself while the robot backs away. The second strike is at 1.44 to 1.54 turns.
+                                        // Set it to kFlipTurns to wait for the whole spin again
+inline arc::MotorGroup& motors() {   // toggleMotors in main.cpp. The driver spins them there, on Y
+    static const bool held = (toggleMotors.set_brake_mode_all(pros::E_MOTOR_BRAKE_HOLD), true);  // a stopped paddle stays parked
+    (void)held;
+    return toggleMotors;
+}
+// Skills. Spins the paddle kFlipTurns turns and waits for it (at most twice the expected time).
+inline void flip() {
+    const double deg = kFlipTurns * kMotorTurnsPerPaddleTurn * 360.0;
+    motors().set_encoder_units_all(pros::E_MOTOR_ENCODER_DEGREES);
+    motors().tare_position_all();
+    motors().move_relative(deg, kRpm);
+    const auto end = pros::millis() + static_cast<uint32_t>(2000.0 * std::fabs(deg) / (kRpm * 6.0)) + 200;
+    const double early = std::max(0.0, kFlipTurns - kFlipReturnTurns) * kMotorTurnsPerPaddleTurn * 360.0;
+    // Every motor that answers has to finish. The two are not linked, so the loaded one lags.
+    auto done = [&] {
+        for (double p : motors().get_position_all())
+            if (std::isfinite(p) && std::fabs(p - deg) > 15.0 + early) return false;
+        return true;
+    };
+    while (pros::millis() < end && !done()) pros::delay(10);
+    if (early <= 0.0) motors().brake();   // returned early: the motor runs on to its target and holds there
+    const auto pos = motors().get_position_all();
+    std::printf("[t %5.2f] toggle spun L %.0f R %.0f of %.0f motor deg\n", skills::elapsedMs() / 1000.0,
+                pos.size() > 0 ? pos[0] : NAN, pos.size() > 1 ? pos[1] : NAN, deg);
+}
 }  // namespace toggle
 
 // =============================================================== roller claw
@@ -620,7 +649,7 @@ class WallLocalizer {
     int kSquareMv = 3000;
     // Robot origin (traction axle) to the part that touches the wall (MEASURE). Final CAD: 6.50
     // to the front rail ends, 8.55 at the back of the FRAME (1x1 angles). The low lift sticks out
-    // past that, see backBumperIn(). The front can NOT square at the Toggle, the pusher hits it first.
+    // past that, see backBumperIn(). The front can NOT square at the Toggle, the spinner hits it first.
     double kFrontBumperIn = 6.50, kBackBumperIn = 8.55;   // CAD values, CHECK with a tape
     // What touches a wall behind the robot right now: the frame, or the back of the lift while it
     // is low (10.27 in folded, 10.88 at kCarry). NAN when kBackBumperIn or the lift angle is.
@@ -715,7 +744,7 @@ class WallLocalizer {
     // Robot facing a wall, within 8 in of it. Reads the front sensor, then creeps on the
     // tracking wheel until the part frontIn ahead of the robot origin is gapIn from the
     // wall. The wall itself sets the distance, so odometry drift and the turn before it
-    // drop out. Progress is counted at the sensor, which sits beside the Toggle pusher,
+    // drop out. Progress is counted at the sensor, which sits beside the Toggle paddle,
     // so a small yaw while creeping drops out too. A reading that is already too close
     // backs the robot out. An uncalibrated sensor is used raw. With no reading at all it
     // uses the odometry distance to the wall. Returns false if it ended over 0.25 in off.
@@ -1088,8 +1117,9 @@ inline double kClawReachIn = 5.65;   // robot origin to the held object's centre
 inline double kPlaceCarryIn = 0.4;   // how far past the claw centre a released object lands, the rollers throw it forward.
                                      // ASSUMED from the simulator. MEASURE: place 5 times, see how far past the post it lands
 inline double kGoalMinIn = 5.80;     // closest the origin may come to a Goal centre: where the base seats in the aligner.
-                                     // 8 Dec: 5.80 for the 12.5 in arm (the aligner has to be cut for it). It was 6.70 for the 13.5 in arm:
-                                     // left there, every Pin lands 0.4 to 0.9 in short (simulated, mean 110).
+                                     // 5.80 = the aligner cut for the 12.5 in arm (aligner_round_v3). 15 Dec: the robot still has the
+                                     // OLD aligner (6.70), Austin is cutting v3. With the old one every Pin lands 0.55 to 0.72 in
+                                     // short (simulated mean 110 against 135). Set 6.70 here only to see that.
                                      // 25 Nov aligner (two round pieces): the base (r 3.22) rests on the two inner corners.
                                      // Drawn at 7.12, moved back 0.42 in: the tallest stacks need the Goal this close (4th on the
                                      // Tall Goal 6.70, 4th on the Short Goal 6.89) and missed at 7.12 (simulated). Was 5.0 with the
@@ -1168,12 +1198,10 @@ inline void liftGate(int timeoutMs) {
 }
 
 // Toggle visit, with the robot facing the wall and the front rails a few inches off it.
-// Fixes the pose off the wall, then pushes the Toggle toggle::kPushes times: closes to gapIn
-// by the front sensor (the push), and backs out to toggle::kBackGapIn between two pushes.
-// The drive is held so the Toggle can not push the robot back out. It ends still pressed
-// in, the route backs it off. Skipped when the lift is not up at kToggleUp, because the
-// held Pin would be pressed on the wall.
-inline void toggleVisit(double frontIn, double gapIn = toggle::kPushGapIn) {
+// Fixes the pose off the wall, closes to gapIn with the drive held (the paddle would push
+// a coasting robot back out of reach), then spins the paddle. Skipped when the lift is
+// not up at kToggleUp, because the held Pin would be pressed on the wall.
+inline void toggleVisit(double frontIn, double gapIn) {
     if (std::isnan(dr4b::kToggleUp) || dr4b::target().load() != dr4b::kToggleUp || !dr4b::waitSettled(400)) {
         std::printf("[toggle] SKIPPED, the lift is not up at kToggleUp\n");
         return;
@@ -1183,11 +1211,8 @@ inline void toggleVisit(double frontIn, double gapIn = toggle::kPushGapIn) {
     for (int i = 0; i < 28 && localizer.busy(); ++i) pros::delay(10);   // was a fixed 300 ms, the fix takes 130 to 270
     leftDrive.set_brake_mode_all(pros::E_MOTOR_BRAKE_HOLD);
     rightDrive.set_brake_mode_all(pros::E_MOTOR_BRAKE_HOLD);
-    for (int i = 0; i < toggle::kPushes; ++i) {
-        if (i) localizer.closeToWall(frontIn, toggle::kBackGapIn);
-        localizer.closeToWall(frontIn, gapIn);
-    }
-    std::printf("[t %5.2f] toggle pushed %d\n", skills::elapsedMs() / 1000.0, toggle::kPushes);
+    localizer.closeToWall(frontIn, gapIn);
+    toggle::flip();
     leftDrive.set_brake_mode_all(pros::E_MOTOR_BRAKE_COAST);
     rightDrive.set_brake_mode_all(pros::E_MOTOR_BRAKE_COAST);
 }

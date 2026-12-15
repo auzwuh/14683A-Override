@@ -1,7 +1,9 @@
 """Picture of one simulated skills run for people, not for debugging: where the robot drives,
 coloured by time, with every pickup and placement numbered in order.
 
-usage: python sim/tools/route_picture.py TAG [out.png]
+usage: python sim/tools/route_picture.py TAG [out.png] [TITLE] [SECONDS]
+TITLE and SECONDS are for a 15 s match auton: its own title ({pts} = the run's points), the colour bar ends at
+SECONDS and the picture zooms in on where the robot went.
 Reads sim/out/pose_TAG.csv, events_TAG.json, summary_TAG.json (make them with
 sim/out/robot_sim.exe --calibrated --seed N --tag TAG --quiet).
 """
@@ -15,6 +17,8 @@ from matplotlib.patches import Circle, Rectangle, Polygon
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "out")
 tag = sys.argv[1]
 dst = sys.argv[2] if len(sys.argv) > 2 else os.path.join(OUT, f"skills_run_{tag}.png")
+TITLE = sys.argv[3] if len(sys.argv) > 3 else None
+TMAX = float(sys.argv[4]) if len(sys.argv) > 4 else 60.0
 H = 140.41 / 2
 T0 = 2.07   # autonomous starts this long after the sim starts
 
@@ -60,7 +64,7 @@ for x, y, name, col, key in GOALS:
     else:
         ax.text(x, y - 5.6, name, ha="center", va="top", fontsize=7, color="#666666")
 # floor Cup+Pins the robot picks up
-for x, y in ((-23.40, 23.40), (-46.80, 46.80), (23.40, -23.40), (46.80, -46.80)):
+for x, y in ((-23.40, 23.40), (-46.80, 46.80), (23.40, -23.40), (46.80, -46.80)) + (((-23.40, 68.66),) if TITLE else ()):   # match: the wall stack too
     ax.add_patch(Circle((x, y), 1.9, fc="#ffd84d", ec="#8a6d00", lw=1.2, zorder=4))
 
 # path, coloured by time
@@ -71,7 +75,7 @@ step = 3
 pts = list(zip(xs[::step], ys[::step]))
 segs = [[pts[i], pts[i + 1]] for i in range(len(pts) - 1)]
 lc = LineCollection(segs, cmap="turbo", array=ts[::step][:-1], lw=2.6, zorder=5, capstyle="round")
-lc.set_clim(0, 60)
+lc.set_clim(0, TMAX)
 ax.add_collection(lc)
 cb = fig.colorbar(lc, ax=ax, fraction=0.025, pad=0.01)
 cb.set_label("time in the run (s)")
@@ -101,7 +105,7 @@ def pos_at(t):
 def short_obj(o):
     if "Loader" in o:
         return ("Cup+Pin" if "Cup+Pin" in o else "bare Pin") + (", start-side Loader" if o.startswith("top") else ", far-side Loader")
-    return "floor Cup+Pin"
+    return "wall stack Cup+Pin" if "wall stack" in o else "floor Cup+Pin"
 
 
 def short_goal(g):
@@ -131,17 +135,23 @@ for n, s in enumerate(steps, 1):
 
 ax.set_xlim(-H - 12, H + 12)
 ax.set_ylim(-H - 9, H + 8)
+if TITLE:   # zoom on the path, the rest of the field is empty in a match auton
+    ax.set_xlim(max(-H - 12, min(xs) - 30), min(H + 12, max(xs) + 30))
+    ax.set_ylim(max(-H - 9, min(ys) - 30), H + 8)
+    for tx in ax.texts:   # labels of things outside the zoom
+        tx.set_clip_on(True)
 ax.set_aspect("equal")
 ax.axis("off")
-ax.set_title(f"Skills route v21, simulated run: {summ['points']} points ({summ['pins_seated']} Pins + Midfield), "
+ax.set_title(TITLE.format(pts=summ["points"]) if TITLE else f"Skills route v26, simulated run: {summ['points']} points ({summ['pins_seated']} Pins + Midfield), "
              f"last release at {max(p['t'] for p in summ['placements']) - T0:.1f} s", fontsize=12, weight="bold", pad=22)
 # step list on the right
 fig.subplots_adjust(left=0.01, right=0.69)
 fx, fy = 0.725, 0.90
+step = min(0.0355, 0.80 / (len(lines) + 2))   # fit a long list on the page
 fig.text(fx, fy + 0.025, "What happens, in order", fontsize=12, weight="bold")
 for i, (col, txt) in enumerate(lines):
-    fig.text(fx, fy - i * 0.0355, txt, fontsize=9.0, color=col, family="monospace")
-fig.text(fx, fy - (len(lines) + 0.6) * 0.0355, "blue = pick up   green = place   purple = Toggle\nyellow dots = floor Cup+Pins   path colour = time",
+    fig.text(fx, fy - i * step, txt, fontsize=9.0, color=col, family="monospace")
+fig.text(fx, fy - (len(lines) + 0.6) * step, "blue = pick up   green = place   purple = Toggle\nyellow dots = floor Cup+Pins   path colour = time",
          fontsize=8.5, color="#444444", va="top")
 fig.savefig(dst, dpi=115)
 print(dst)

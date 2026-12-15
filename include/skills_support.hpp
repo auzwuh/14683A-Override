@@ -50,16 +50,11 @@ inline void markStart() { startMs() = pros::millis(); }
 inline uint32_t elapsedMs() { return pros::millis() - startMs(); }
 }  // namespace skills
 
-// ===================================================================== ports
-// The port NUMBERS are in src/main.cpp, with the drive, IMU and tracking wheel ports
-// (search for "namespace skills_ports"). Negative = reversed. Set them there.
-namespace skills_ports {
-extern const int kLiftLeft, kLiftRight;      // DR4B motors, left and right tower
-extern const int kClawRollers;               // vertical roller claw motor
-extern const int kLiftRotation;              // rotation sensor on the stage-1 bottom pivot shaft (only with kUseMotorEncoders off)
-extern const int kClawSensor;                // distance sensor looking across the claw throat
-extern const int kDistFront, kDistLeft, kDistRight;   // wall distance sensors
-}  // namespace skills_ports
+
+// Devices are defined in main.cpp (ports live there).
+extern arc::MotorGroup liftMotors, clawRollers;
+extern pros::Rotation liftRotation;
+extern pros::Distance clawSensor, frontDist, leftDist, rightDist;
 
 // ====================================================================== DR4B
 namespace dr4b {
@@ -74,7 +69,7 @@ inline double kMotorDegPerLiftDeg = 5.0;
 // LIFT LIMITS, in lift MOTOR degrees, zeroed with the lift resting on its stop. The driver
 // soft stops and every auton target stay inside them. Stage 1 is 65 deg above level at 394 motor deg,
 // so the top limit is a little under that (the same 95.4 deg of lift as with the single string).
-inline double kBottomMotorDeg = 0.0, kTopMotorDeg = 387.0;
+inline double kBottomMotorDeg = 0.0, kTopMotorDeg = 460.0;   // 12 Dec, as built (see the two string notes below). Was 387 for Case B
 // The 17 Nov height table (motor deg -> height: 0 3.2, 80 11.5, 160 20.2, 240 28.3, 320 34.9, 400 39.3,
 // 412 39.7 in) is no longer used. It was for the lift before the hard stop and the link. Goal
 // levels now come from the linkage and the link geometry below, or from a measured kLiftTable.
@@ -114,13 +109,10 @@ inline double kTolDeg = 0.75;  // STARTING VALUE (about 4 motor deg). The lift c
 inline double kI = 4.0, kIZoneDeg = 3.0, kIMaxV = 2.0;
 // Most volts the controller may use to let the lift DOWN. With the string the motors only unwind
 // and the lift's own weight brings it down. Too many volts unwinds faster than the lift falls.
-inline double kMaxDownV = 5.0;   // STARTING VALUE. 7 Dec: 5 V with 12T to 60T turns the crank as fast as 4 V did with 12T to 48T. At 4 V the lift was still coming down at the grab
+inline double kMaxDownV = 12.0;   // no limit while testing (upstream 5.0 for the string)
 inline int kSettleMs = 60;   // waitSettled wants the lift inside kTolDeg for this long, not just passing through
 
-inline arc::MotorGroup& motors() {
-    static arc::MotorGroup m({skills_ports::kLiftLeft, skills_ports::kLiftRight}, 100.0, 1.0);   // 100 rpm (red) cartridges, 3 Dec
-    return m;
-}
+inline arc::MotorGroup& motors() { return liftMotors; }
 
 // ---- Link drive (Austin's numbers, 19 and 23 Nov) ----
 // TWO STRINGS (12 Dec, one string from 3 Dec, a rigid link before that). The 60T gear turns a crank BAR that
@@ -136,11 +128,16 @@ inline arc::MotorGroup& motors() {
 // parallelogram: kTieIn 2.062, kTieOffDeg 14.04, kLinkIn 6.50, kTopMotorDeg 477, both strings 6.50 in
 // and always snug, lift turn = crank turn.
 // The lift rests on a hard stop with stage 1 at kStage1FoldedDeg.
+// AS BUILT, 12 Dec (Austin's drawing): the stage 1 bar's string screws are in the MIDDLE row like its pivot, 4 holes
+// (2.0 in) each side of it. Crank bars: UP screw 4 holes forward of the hole above the axle, DOWN screw 4 holes back
+// from the hole below it. With the lift down the line through both crank screws is parallel to the lift bar, so it is
+// close to a parallelogram: lift turn is about the crank turn, top at about 460 motor deg. UP string 6.47 in, DOWN 6.53 in
+// by geometry, NOT measured. kTieIn was 1.768, kTieOffDeg 8.13, kLinkIn 6.155 for Case B above.
 inline double kCrankFwdIn = 0.0, kCrankDownIn = 6.50;      // crank axle from the stage 1 tower pivot. MEASURE
 inline double kCrankArmIn = 2.062;                         // axle to a string hole on the crank bar
-inline double kTieIn = 1.768;                              // bar's tower pivot to the UP string hole
-inline double kTieOffDeg = 8.13;                           // that hole's direction, above the bar's own line through the pivot
-inline double kLinkIn = 6.155;                             // UP string, hole to hole. MEASURE the tied one
+inline double kTieIn = 2.000;                              // bar's tower pivot to the UP string hole
+inline double kTieOffDeg = 0.0;                            // that hole's direction, above the bar's own line through the pivot
+inline double kLinkIn = 6.470;                             // UP string, hole to hole. MEASURE the tied one
 inline double kStage1FoldedDeg = -33.0;                    // stage 1 above level, resting on its stop
 // Crank arm angle (deg from straight forward, + up) with stage 1 at aDeg above level.
 inline double crankForStage(double aDeg) {
@@ -163,7 +160,7 @@ inline double liftForCrankTurn(double crankDeg) {
     }
     return 0.5 * (lo + hi);
 }
-inline pros::Rotation& sensor() { static pros::Rotation r(skills_ports::kLiftRotation); return r; }
+inline pros::Rotation& sensor() { return liftRotation; }
 // NAN when nothing can be read. An unplugged motor reports infinity and is left out, so the
 // other motor's encoder still gives the angle (both are on one shaft).
 inline double angle() {
@@ -374,9 +371,14 @@ inline void toLevel(Goal g, int objectsOnGoal, Held held) { to(levelAngle(g, obj
 // Driver lift stages. Stage k (1, 2, ...) is the release height for the k-th object
 // on a Short or Alliance Goal, so k - 1 objects are already on it. They come from the
 // same stacking model as the skills route and stop where the lift runs out.
+// kDriverStageMotorDeg: the M number off the controller at each stage, read on the robot with
+// the lift driven there by hand. When it has values they are used as they are, no model.
+inline std::vector<double> kDriverStageMotorDeg = {};
 inline const std::vector<double>& driverStages() {
     static const std::vector<double> stages = [] {
         std::vector<double> v;
+        for (double m : kDriverStageMotorDeg) v.push_back(liftForCrankTurn(m / kMotorDegPerLiftDeg));
+        if (!v.empty()) return v;
         for (int n = 0; n < 20; ++n) {
             const double a = levelAngle(kShortGoal, n, kCupPin);
             if (std::isnan(a)) break;
@@ -439,12 +441,21 @@ inline int kHoldMv = 0;             // small inward voltage that keeps the grip.
 inline int kReleaseMs = 300;        // outtake time to drop the object (start value, tune). 0 would drop nothing
 
 inline arc::MotorGroup& motor() {
-    static arc::MotorGroup m({skills_ports::kClawRollers}, 200.0, 1.0);
-    static const bool braked = (m.set_brake_mode_all(pros::E_MOTOR_BRAKE_HOLD), true);  // a stopped roller keeps the grip
+    static const bool braked = (clawRollers.set_brake_mode_all(pros::E_MOTOR_BRAKE_HOLD), true);  // a stopped roller keeps the grip
     (void)braked;
-    return m;
+    return clawRollers;
 }
-inline pros::Distance& sensor() { static pros::Distance d(skills_ports::kClawSensor); return d; }
+inline pros::Distance& sensor() { return clawSensor; }
+// DRIVER: L1 stops pulling in once the claw sensor reads under this, so the rollers do not keep
+// grinding on an object that is already in. STARTING VALUE, not measured: read the empty claw and
+// the claw with an object off the controller (C on line 2) and set this halfway between the two.
+// NAN = L1 never stops by itself. Autons do not use it, they learn their own value from the preload.
+inline double kDriverStopMm = NAN;   // OFF for now (15 Dec) while the sensor position is tuned. It was 62.0: a Pin pulled fully in read 47 mm, plus 15
+inline bool driverHasObject() {
+    if (std::isnan(kDriverStopMm)) return false;
+    const int mm = sensor().get();
+    return mm > 0 && mm < kDriverStopMm;
+}
 inline bool hasObject() {
     if (std::isnan(kSeesObjectMm)) return false;
     const int mm = sensor().get();
@@ -564,9 +575,9 @@ constexpr Obstacle kObstacles[] = {
 // normal, the predicted beam clears every Goal, Loader and standing Cup (with a
 // cone margin), the samples agree, and it matches odometry within the gate.
 // Heading always comes from the IMU, or from squaring a bumper on a wall.
-inline pros::Distance& distFront() { static pros::Distance d(skills_ports::kDistFront); return d; }
-inline pros::Distance& distLeft() { static pros::Distance d(skills_ports::kDistLeft); return d; }
-inline pros::Distance& distRight() { static pros::Distance d(skills_ports::kDistRight); return d; }
+inline pros::Distance& distFront() { return frontDist; }
+inline pros::Distance& distLeft() { return leftDist; }
+inline pros::Distance& distRight() { return rightDist; }
 
 // ROBOT ORIGIN. Every robot-relative distance here and in gen_route.py is measured from
 // the middle of the TRACTION wheel axle, not from the middle of the frame. The robot
@@ -620,7 +631,7 @@ class WallLocalizer {
     // After the push the IMU heading must be this close to the wall heading, or the
     // robot hit the wall at an angle (or is lost) and nothing is snapped. The IMU is
     // the only judge, so a square robot whose IMU is itself further off than this is
-    // skipped too. Watch for "[square] SKIPPED" and calibrate kImuScaleA/B first.
+    // skipped too. Watch for "[square] SKIPPED" and calibrate the IMU scales first.
     double kSquareMaxSkewDeg = 10.0;
     // Still driving this fast at the end of the push = never reached the wall
     // (simulated: 9 to 11 in/s pushing on open tiles, under 5 against the wall).

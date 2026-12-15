@@ -23,48 +23,30 @@ using Button = arc::Controller::Button;
 
 arc::Controller controller(arc::Controller::DriveMode::Arcade2Stick, 3, 10.0, false);
 
-// Negative = reversed. Left: 2 forward, 4 reversed. Right: 11 forward, 12 reversed.
 arc::MotorGroup leftDrive({-4, 2}, 600.0, 1.33);
 arc::MotorGroup rightDrive({11, -12}, 600.0, 1.33);
 
 // pros::Rotation horizontalEncoder(-15);
-pros::Rotation verticalEncoder(-16);  
+pros::Rotation verticalEncoder(-13);  
 
-// Lift, claw, Toggle and sensor ports. Negative = reversed. Lines marked PLACEHOLDER are not
-// wired yet: replace each with the real port. Taken so far: 2 4 5 7 9 10 11 12 14 16 17 19 20.
-// The devices themselves are created in skills_support.hpp from these numbers.
-namespace skills_ports {
-extern const int kLiftLeft = -7;      // DR4B motor, left tower
-extern const int kLiftRight = 17;    // DR4B motor, right tower. The two are mirrored on one shaft, so one is
-                                      // reversed. CHECK which: R1 must raise the lift. If it drives down, move the minus
-extern const int kClawRollers = -6;   // PLACEHOLDER  vertical roller claw motor (was 10, that is an IMU now). Reversed 11 Dec
-extern const int kLiftRotation = 3;   // PLACEHOLDER  rotation sensor on the lift's stage-1 bottom pivot (not used while the
-                                      // lift reads its motor encoders, dr4b::kUseMotorEncoders)
-extern const int kClawSensor = 8;     // PLACEHOLDER  distance sensor looking across the claw throat
-extern const int kDistFront = 13;     // PLACEHOLDER  wall distance sensor, front
-extern const int kDistLeft = 9;       // wall distance sensor, left side
-extern const int kDistRight = 19;     // wall distance sensor, right side
-}  // namespace skills_ports
+arc::MotorGroup liftMotors({7, -17}, 100.0, 1.0);
+arc::MotorGroup clawRollers({-15}, 200.0, 1.0);
+arc::MotorGroup toggleMotors({8, -14}, 200.0, 1.0);   // two 5.5W motors, 14 spins opposite to 8
+pros::Rotation liftRotation(6);
+pros::Distance clawSensor(3);
+pros::Distance frontDist(1);   // PLACEHOLDER: port 8 now has a Toggle motor, real port not known
+pros::Distance leftDist(9);
+pros::Distance rightDist(19);
 
 // Final CAD: both flat under the cross member, 2.0 in behind the traction axle (the robot origin)
 constexpr double kImuARightIn = -2.59, kImuAForwardIn = -2.00;
 constexpr double kImuBRightIn = 2.09, kImuBForwardIn = -2.00;
-constexpr int kImuPortA = 10;
-constexpr int kImuPortB = 20;
-// Start values only. calib::run() (auto_calib.hpp) measures both scales on the robot, saves them on the SD
-// card, and initialize() loads them over these on every start.
-constexpr double kImuScaleA = 1.0; // MEASURE as mounted: 3600 / raw after 10 turns (was 1.0112 on the old robot)
-constexpr double kImuScaleB = 1.0; // MEASURE
-arc::DualIMU imu(kImuPortA, kImuPortB, {.scale = {kImuScaleA, kImuScaleB}});
+arc::DualIMU imu(10, 20, {.scale = {1.0, 1.0}});
 
 
-// Final CAD: the two 2 in omnis sit 0.364 in RIGHT of the centre line (was -1.0, a guess from the old
-// robot). CHECK on the robot: spin 10 turns in place, the odometry should not creep forward or back.
 arc::TrackingWheel verticalTrackingWheel(&verticalEncoder, 2.0, 0.364);
 // arc::TrackingWheel horizontalTrackingWheel(&horizontalEncoder, 2.0, -2.469176);
 
-// arc::Piston wingPiston('A', false, "wing");
-// arc::PistonGroup wings({{"wing", &wingPiston}});
 
 constexpr arc::Motion::DrivetrainProfile drivetrainProfile{
     .trackWidthIn = 10.63f,
@@ -206,14 +188,25 @@ const robot::SelectorConfig autonSelectorConfig{
 robot::AutonSelector autonSelector(autonSelectorConfig, autonRoutines);
 
 void initialize() {
+    // Startup takes about 3 s while the two IMUs calibrate. The controller says so, and afterwards
+    // shows how long each part took: I = IMUs, T = everything.
+    const std::uint32_t initStart = pros::millis();
+    controller.raw().print(0, 0, "Starting, keep still");
     chassis.calibrate();
+    const std::uint32_t imuMs = pros::millis() - initStart;
     chassis.setPose(0, 0, 0);
     dr4b::zeroAtRest();  // lift must be resting on its bottom stop at power-on
     dr4b::computeRouteTargets();   // fills the Goal angles from the stacking model
     calib::load();   // IMU scales and distance sensor offsets the robot measured itself (auto_calib.hpp)
     rclaw::sensor();  // wake the claw sensor now, autonomous() reads the preload through it straight away
+#ifndef COLLECT_MODE
     autonSelector.start();   // auton list on the Brain screen
+#endif
     if (preflight() > 0) controller.raw().rumble("---");  // long buzz = auton is missing tuned values, read the terminal
+    pros::delay(60);
+    controller.raw().print(2, 0, "I %.1fs T %.1fs %s", imuMs / 1000.0, (pros::millis() - initStart) / 1000.0,
+                           imu.get_status() == pros::ImuStatus::error ? "NO IMU" : "ok");
+    pros::delay(60);
 }
 
 namespace {
@@ -424,7 +417,14 @@ void autonomous() {
     autonSelector.runSelected(Auton::doNothing);   // picked on the Brain screen: skills or one of the four match starts
 }
 
+#ifdef COLLECT_MODE
+#include "collect.hpp"   // slot 2 data collection program, see the top of that file
+#endif
+
 void opcontrol() {
+#ifdef COLLECT_MODE
+    collect::run();
+#endif
     controller.raw().rumble(".");
     chassis.cancelAllMotions();  // an auton move cut off mid-run would otherwise keep fighting the sticks
     // An auton cut off during the Toggle visit leaves the drive on HOLD (toggleVisit) or BRAKE (closeToWall)
@@ -454,17 +454,16 @@ void opcontrol() {
             dr4b::target() = NAN;
             goingDown = false;
         }
-        // Manual, both towers together. X up, B down, always full power, cut only at the bottom stop and kTopDeg.
-        // Touching either one takes the lift back from the macro.
+        // Manual, both towers together. X up, B down, full power with no soft stops: the driver
+        // can run it all the way to either hard stop. Touching either one takes the lift back from the macro.
         const int liftCmd = controller.holding(Button::X) ? 127 : controller.holding(Button::B) ? -127 : 0;
         if (liftCmd != 0) {
             dr4b::target() = NAN;
             goingDown = false;
         }
         if (std::isnan(dr4b::target())) {   // nobody is driving the lift to a target
-            const int liftOut = drive_mix::liftPower(liftCmd, dr4b::angle(), dr4b::kTopDeg);
-            if (liftOut == 0) dr4b::motors().brake();
-            else dr4b::motors().move(liftOut);
+            if (liftCmd == 0) dr4b::motors().brake();
+            else dr4b::motors().move(liftCmd);
         }
         // The controller screen takes one line at a time, at most every 50 ms
         if (stage != shownStage && pros::millis() - lastPrint > 60) {
@@ -472,13 +471,20 @@ void opcontrol() {
             shownStage = stage;
             lastPrint = pros::millis();
         }
+        // Lift readout for tuning the stages: lift angle (deg) and raw motor degrees, line 2
+        static std::uint32_t lastLiftPrint = 0;
+        if (pros::millis() - lastLiftPrint > 250 && pros::millis() - lastPrint > 60) {
+            controller.raw().print(1, 0, "M %4.0f A %4.1f C %3d  ", lift_ctrl::meanFinite(dr4b::motors().get_position_all()),
+                                   dr4b::angle(), static_cast<int>(std::clamp<long>(rclaw::sensor().get(), 0, 999)));
+            lastLiftPrint = lastPrint = pros::millis();
+        }
 
         // Self calibration: hold LEFT and RIGHT for half a second, back bumper on a clear wall.
         // Never under field control, the robot drives itself for about 12 s (auto_calib.hpp).
         static std::uint32_t calHeldSince = 0;
         const bool calKeys = controller.raw().get_digital(pros::E_CONTROLLER_DIGITAL_LEFT) &&
                              controller.raw().get_digital(pros::E_CONTROLLER_DIGITAL_RIGHT);
-        if (!calKeys || pros::competition::is_connected()) calHeldSince = 0;
+        if (!calib::kSelfCalEnabled || !calKeys || pros::competition::is_connected()) calHeldSince = 0;
         else if (calHeldSince == 0) calHeldSince = pros::millis();
         else if (pros::millis() - calHeldSince > 500) {
             calHeldSince = 0;
@@ -491,10 +497,14 @@ void opcontrol() {
             continue;
         }
 
-        // Roller claw. L1 intake, L2 outtake, otherwise hold the grip
-        if (controller.holding(Button::L1)) rclaw::intake();
+        // Roller claw. L1 pulls in until the claw sensor sees the object, then holds. L2 pushes out.
+        if (controller.holding(Button::L1) && !rclaw::driverHasObject()) rclaw::intake();
         else if (controller.holding(Button::L2)) rclaw::motor().move_voltage(-12000);
         else rclaw::hold();
+
+        // Toggle: both motors full power for as long as Y is held
+        if (controller.holding(Button::Y)) toggleMotors.move(127);
+        else toggleMotors.brake();
 
         const auto [leftOutput, rightOutput] = drive_mix::mix(
             controller.raw().get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y),

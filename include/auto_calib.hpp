@@ -19,7 +19,7 @@
 //      for half a second. The robot drives itself and ends back on the wall.
 //   3. One short buzz = saved. Three long ones = something was out of range, read the terminal.
 // Without a microSD card the values are used until the program is closed and are printed, so
-// they can be typed into main.cpp (kImuScaleA / B) and skills_support.hpp (mounts biasIn).
+// they can be typed into main.cpp (the scale in DualIMU) and skills_support.hpp (mounts biasIn).
 //
 // Why a wall. A robot standing still cannot tell how far off its gyro scale is or where a
 // distance sensor's zero is. Both need a known turn and a known distance. Squaring the back
@@ -37,6 +37,7 @@ extern arc::DualIMU imu;
 extern arc::TrackingWheel verticalTrackingWheel;
 
 namespace calib {
+inline bool kSelfCalEnabled = false;   // OFF for now (15 Dec): the buttons that start run() do nothing. true brings them back
 inline const char* kFile = "/usd/override_cal.txt";
 inline double kOutIn = 3.5;         // how far off the wall the robot turns. The back corners need 2.4 in. Kept small so the
                                     // claw and preload (11 in out) stay clear of the Goal next to the skills start

@@ -14,7 +14,7 @@
 //    body. Flipped, those drifts show up as opposite turns, so the average cancels
 //    most of it.
 //
-// Scale, once per sensor after mounting (main.cpp kImuScaleA / kImuScaleB)
+// Scale, once per sensor after mounting (main.cpp DualIMU scale)
 //  1. Set both scales to 1.0, power on with the robot flat and square against a wall.
 //  2. Turn the robot by hand exactly 10 full turns clockwise, back square on the wall.
 //  3. Read "IMU A raw" and "IMU B raw" on the brain screen. Scale = 3600 / raw.

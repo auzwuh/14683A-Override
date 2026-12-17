@@ -66,6 +66,15 @@ float hdg(float h) {
 // Start: back on the wall in the 18.2 in slot between the Load Zone tape and the wall stack Cups
 // (2.3 in spare each side), 32.8 in from the corner. The folded lift is what touches the wall.
 constexpr float kStartX = -37.40f, kStartY = 59.94f;
+// 17 Dec, margins for the PRELOAD on the empty Alliance Goal. Both are for this placement only, skills is untouched.
+// kPreloadUpDeg: release this far above the computed angle. On the robot the lift stopped 1.4 to 1.9 deg short of its
+//   target (16 Dec). Near the bottom that is 0.6 to 0.75 in, and the Pin only has 0.9 in over the Goal top. 1.5 deg is
+//   0.6 in. If the Pin drops from too high and tips, bring it down. 0 = the computed angle.
+// kPreloadDeeperIn: stop this much closer to the Goal than goalStopIn(), never closer than the aligner seat. Simulated
+//   the robot stops 0.65 in before its target here and the Pin lands 0.5 in short of the post on average, with a
+//   start 0.5 in off along the wall it missed in 14 of 32 runs. 0 = goalStopIn() as it was.
+constexpr double kPreloadUpDeg = 1.5;
+constexpr float kPreloadDeeperIn = 0.35f;
 constexpr float kPullY = 56.95f;                      // off the wall far enough to turn with the lift low
 constexpr float kGoalX = -23.40f, kGoalY = 46.80f;    // our Alliance Goal
 constexpr float kLaneY = 58.50f;                      // lane between the Goal and the wall stack, 1.7 in spare each side
@@ -111,9 +120,9 @@ void run(bool mirror, bool isBlue, bool wallStack = false, bool corner = false, 
     // 17 Dec: in the grey corners the Short Goal starts with a Pin on it and the preload is a bare Pin, which
     // cannot go on a Pin (it needs a Cup). So there the preload STAYS in the claw: Toggle only.
     if (!corner) {
-    skills::liftForGoal(alliance, 1);
+    if (skills::holding) dr4b::to(skills::goalAngle(alliance, 1) + kPreloadUpDeg);
     chassis.turnToPoint(goal.x, goal.y, {.timeout = 692, .velocityExit = 10.0f, .errorExit = 1.5f, .settleTimeMs = 80});
-    skills::reachTo(goal.x, goal.y, skills::goalStopIn(alliance, 1), 855);
+    skills::reachTo(goal.x, goal.y, std::max(static_cast<float>(skills::kGoalMinIn), skills::goalStopIn(alliance, 1) - kPreloadDeeperIn), 855);
     skills::aimAt(goal.x, goal.y);
     dr4b::waitSettled(700);
     skills::releaseOn(alliance, 1);

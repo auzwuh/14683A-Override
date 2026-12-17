@@ -97,6 +97,7 @@ MotorDev& motor(int absPort);
 void motorRegister(int signedPort, int gear /*-1 keep*/, int units /*-1 keep*/);
 void motorCommand(int absPort, int kind, double robotVal);   // mV, rpm or 0
 void motorCommandRel(int absPort, double robotDelta, double rpm);   // move_relative, delta in the configured units
+void motorCommandAbs(int absPort, double robotPos, double rpm);     // move_absolute, position in the configured units
 double motorReadPos(int absPort);      // configured units, robot sign
 double motorReadRpm(int absPort);      // robot sign
 void motorTare(int absPort, double robotPosUnits);

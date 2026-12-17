@@ -75,6 +75,9 @@ constexpr float kStartX = -37.40f, kStartY = 59.94f;
 //   start 0.5 in off along the wall it missed in 14 of 32 runs. 0 = goalStopIn() as it was.
 constexpr double kPreloadUpDeg = 3.0;   // 17 Dec, first run on the field: 1.5 was a little low to get the Pin in, so 1.5 deg (0.6 in) more
 constexpr float kPreloadDeeperIn = 0.35f;
+// Corner Cup, pinch claw without the claw sensor: stop with the Cup this far short of the claw seat. The Cup is then
+// between the open jaws and closing takes it. TUNE on the robot: Cup pushed away = more, jaws close in front of it = less.
+constexpr float kCupShortIn = 0.25f;
 constexpr float kPullY = 56.95f;                      // off the wall far enough to turn with the lift low
 constexpr float kGoalX = -23.40f, kGoalY = 46.80f;    // our Alliance Goal
 constexpr float kLaneY = 58.50f;                      // lane between the Goal and the wall stack, 1.7 in spare each side
@@ -97,6 +100,7 @@ constexpr float kBackOffIn = 8.0f;                    // straight back off the G
 // corner = a grey Short Goal corner: the Toggle of that wall ONLY, the preload stays in the claw (see step 1).
 // NOT simulated, NOT run yet.
 // simple = the SAFE version (17 Dec): the preload and the Toggle only, the corner Cup + Pin is left out.
+// wallStack with simple = WALL ONLY: the preload, the wall stack Cup + Pin, the Toggle, no corner Cup.
 void run(bool mirror, bool isBlue, bool wallStack = false, bool corner = false, bool simple = false) {
     mirrored = mirror;
     blue = isBlue;
@@ -129,7 +133,15 @@ void run(bool mirror, bool isBlue, bool wallStack = false, bool corner = false, 
     skills::releaseOn(alliance, 1);
     pros::delay(120);
 
+    if (wallStack && simple) {
+        // WALL ONLY (17 Dec): no corner Cup. Straight back off the Goal, the wall stack (step 2b) is taken from there
+        const arc::Pose p = chassis.getPose();
+        const float d = std::hypot(p.x - goal.x, p.y - goal.y), k = d > 1.0f ? kWallBackOffIn / d : 0.0f;
+        chassis.moveToPoint(p.x + (p.x - goal.x) * k, p.y + (p.y - goal.y) * k,
+                            {.timeout = 700, .velocityExit = 20.0f, .errorExit = 1.5f, .forwards = false, .async = true});
+    } else {
     chassis.moveToPoint(pull.x, pull.y, {.timeout = 855, .velocityExit = 20.0f, .errorExit = 1.5f, .forwards = false, .async = true});
+    }
     chassis.waitUntil(3.5f);
     dr4b::to(dr4b::kFloor);
     chassis.waitUntilDone();
@@ -139,16 +151,23 @@ void run(bool mirror, bool isBlue, bool wallStack = false, bool corner = false, 
     // 2. Corner Cup + Pin, 14 in from where the robot just squared on the wall: turn at it, creep in
     // with the rollers on, the claw sensor stops the creep
     chassis.turnToPoint(cup.x, cup.y, {.timeout = 900, .velocityExit = 10.0f, .errorExit = 1.5f, .settleTimeMs = 80});
+    if (rclaw::kSensorFitted) {
     chassis.moveToPoint(cup.x, cup.y, {.timeout = 1300, .velocityExit = 1000.0f, .errorExit = static_cast<float>(skills::kClawReachIn - 0.75), .maxSpeed = 40.0f, .halfPlaneExit = 0, .async = true});
     chassis.waitUntil(0.0f);
     rclaw::intake();
     rclaw::stopDriveOnObject(1300);
     chassis.waitUntilDone();
+    } else {
+        // 17 Dec: no claw sensor, so nothing stops the creep on the Cup. Simulated it ran 2 to 3 in past the Cup and
+        // knocked it over in 32 of 32 runs. Stop with the Cup between the open jaws instead.
+        rclaw::intake();
+        skills::reachTo(cup.x, cup.y, static_cast<float>(skills::kClawReachIn) + kCupShortIn, 1300);
+    }
     skills::noteGrip(rclaw::confirmGrip(400));
     if (skills::holding) {
         skills::liftForGoal(alliance, 2);
         chassis.turnToPoint(goal.x, goal.y, {.timeout = 1100, .velocityExit = 60.0f, .errorExit = 3.0f, .settleTimeMs = 0});
-        skills::reachTo(goal.x, goal.y, skills::goalStopIn(alliance, 2), 950);
+        skills::reachTo(goal.x, goal.y, std::max(static_cast<float>(skills::kGoalMinIn), skills::goalStopIn(alliance, 2) - kPreloadDeeperIn), 950);
         skills::aimAt(goal.x, goal.y);
         dr4b::waitSettled(700);
         skills::releaseOn(alliance, 2);
@@ -176,11 +195,16 @@ void run(bool mirror, bool isBlue, bool wallStack = false, bool corner = false, 
             const float d = std::hypot(p.x - wallCup.x, p.y - wallCup.y), k = d > kWallStageIn ? kWallStageIn / d : 1.0f;
             chassis.moveToPoint(wallCup.x + (p.x - wallCup.x) * k, wallCup.y + (p.y - wallCup.y) * k, {.timeout = 900, .velocityExit = 25.0f, .errorExit = 2.0f});
         }
+        if (rclaw::kSensorFitted) {
         chassis.moveToPoint(wallCup.x, wallCup.y, {.timeout = 1072, .velocityExit = 1000.0f, .errorExit = static_cast<float>(skills::kClawReachIn - 0.75), .maxSpeed = 40.0f, .halfPlaneExit = 0, .async = true});
         chassis.waitUntil(0.0f);
         rclaw::intake();
         rclaw::stopDriveOnObject(1200);
         chassis.waitUntilDone();
+        } else {   // no claw sensor: stop with the Cup between the open jaws, as at the corner Cup
+            rclaw::intake();
+            skills::reachTo(wallCup.x, wallCup.y, static_cast<float>(skills::kClawReachIn) + kCupShortIn, 1072);
+        }
         skills::noteGrip(rclaw::confirmGrip(400));
         // Back out onto the wall lane, lift up to the Toggle height on the way. The Cup + Pin stays in
         // the claw through the Toggle visit and is placed after it: the Toggle is worth 30 points, this
@@ -246,6 +270,15 @@ void matchRed1Wall() { run(false, false, true); }
 void matchRed2Wall() { run(true, false, true); }
 void matchBlue1Wall() { run(false, true, true); }
 void matchBlue2Wall() { run(true, true, true); }
+// WALL ONLY (17 Dec): the preload, then the wall stack Cup + Pin behind the Alliance Goal. Nothing is taken off the
+// field tiles. The Cup + Pin rides through the Toggle visit and goes on top of the preload after it. 30 points
+// NOT WORKING YET (simulated 17 Dec, 32 runs, 0 placed): coming in at 31 deg the front corner of the frame meets the wall
+// before the claw seat (0.85 in BEHIND the front rail ends) reaches the Cup. It needs the jaws to grip about 2.5 in ahead
+// of the front rails. The "+ wall stack" rows have the same problem. Timing is fine: all done by 14.1 s at worst.
+void matchRed1WallOnly() { run(false, false, true, false, true); }
+void matchRed2WallOnly() { run(true, false, true, false, true); }
+void matchBlue1WallOnly() { run(false, true, true, false, true); }
+void matchBlue2WallOnly() { run(true, true, true, false, true); }
 // SAFE: one Pin (the preload on the Alliance Goal) and the Toggle, nothing else
 void matchRed1Safe() { run(false, false, false, false, true); }
 void matchRed2Safe() { run(true, false, false, false, true); }

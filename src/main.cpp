@@ -180,6 +180,10 @@ robot::AutonRoutineList autonRoutines = {
     {"Red 2 + wall stack", static_cast<robot::AutonFunc>(Auton::matchRed2Wall)},
     {"Blue 1 + wall stack", static_cast<robot::AutonFunc>(Auton::matchBlue1Wall)},
     {"Blue 2 + wall stack", static_cast<robot::AutonFunc>(Auton::matchBlue2Wall)},
+    {"Red 1 wall only", static_cast<robot::AutonFunc>(Auton::matchRed1WallOnly)},
+    {"Red 2 wall only", static_cast<robot::AutonFunc>(Auton::matchRed2WallOnly)},
+    {"Blue 1 wall only", static_cast<robot::AutonFunc>(Auton::matchBlue1WallOnly)},
+    {"Blue 2 wall only", static_cast<robot::AutonFunc>(Auton::matchBlue2WallOnly)},
 #if ARC_RAMSETE_LQR_ENABLED
     {"RAMSETE-LQR Test", static_cast<robot::AutonFunc>(Auton::ramseteLqrTestRoutine)},
     {"RAMSETE-LQR Tau Step", static_cast<robot::AutonFunc>(Auton::ramseteLqrTauTest)},
@@ -447,10 +451,10 @@ void Auton::pidTest() {
 // Alliance Goal, back off, Toggle, off the wall. Pick the start the robot is on:
 //   Auton::matchRed1Safe (red wall)   Auton::matchRed2Safe (audience wall)   Auton::matchBlue1Safe (blue wall)   Auton::matchBlue2Safe (far wall)
 // nullptr = the Brain screen pick decides again.
-// Austin, 17 Dec, next match: BLUE alliance, back on the audience wall. That is the blue wall / audience wall corner
-// (grey Short Goals with a Pin on them), so the preload stays in the claw and the routine is the Toggle only.
-// The match before was Auton::matchRed2Safe (red, audience wall).
-const robot::AutonFunc kRunThisAuton = Auton::matchCornerAudienceWall;
+// Austin, 17 Dec, next match: BLUE alliance, back on the BLUE wall, at the blue Alliance Goal. SAFE: the preload onto
+// that Goal, then the blue wall Toggle. It is the Red 2 SAFE routine that ran on the field, turned to this wall.
+// Before this: Auton::matchCornerAudienceWall (blue, audience wall corner, never run), Auton::matchRed2Safe (red, audience wall).
+const robot::AutonFunc kRunThisAuton = Auton::matchBlue1Safe;
 
 // 17 Dec (Austin): when the whole routine is done the claw opens all the way. That finds its open stop, so the
 // driver's first close is the right number of degrees. Left alone when the robot still holds something (the grey

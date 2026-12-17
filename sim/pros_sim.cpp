@@ -242,6 +242,7 @@ int sim_printf(const char* f, ...) {
 
 // ================================================================ C++ API
 namespace pros { namespace competition { std::uint8_t is_connected(void) { return 0; } } }   // never under field control here
+extern "C" int32_t serctl(const uint32_t, void* const) { return 1; }   // quietOnField() in main.cpp, never reached here
 namespace pros {
 inline namespace rtos {
 Task::Task(task_fn_t function, void* parameters, std::uint32_t, std::uint16_t, const char* name) {
@@ -315,6 +316,10 @@ std::int32_t MotorGroup::move_velocity(const std::int32_t rpm) const {
 }
 std::int32_t MotorGroup::move_relative(const double position, const std::int32_t velocity) const {
     for (auto p : _ports) sim::motorCommandRel(ap(p), position, velocity);
+    return 1;
+}
+std::int32_t MotorGroup::move_absolute(const double position, const std::int32_t velocity) const {
+    for (auto p : _ports) sim::motorCommandAbs(ap(p), position, velocity);
     return 1;
 }
 std::int32_t MotorGroup::brake(void) const {

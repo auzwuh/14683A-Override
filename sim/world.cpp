@@ -234,6 +234,10 @@ void motorCommandRel(int p, double delta, double rpm) {
     m.q.push_back({now(), kPos, quantRad(m, m.sPos) + (m.reversed ? -1.0 : 1.0) * delta / unitScale(m), std::fabs(rpm) * 2 * PI / 60.0});
     if (p == wiring.toggle[0]) noteFlipStart();
 }
+void motorCommandAbs(int p, double pos, double rpm) {
+    MotorDev& m = motor(p);
+    m.q.push_back({now(), kPos, m.zero + (m.reversed ? -1.0 : 1.0) * pos / unitScale(m), std::fabs(rpm) * 2 * PI / 60.0});
+}
 static double unitScale(const MotorDev& m) {   // units per physical rad
     switch (m.units) {
         case 1: return 1.0 / (2 * PI);
@@ -352,8 +356,8 @@ std::vector<Obj> objs;
 struct Loader { double x, y; std::vector<int> queue; size_t next = 0; uint64_t presentAt = 0; int presented = -1; };
 std::vector<Loader> loaders;
 int outMs = 0;
-bool intakeSession = false, sessionGrabbed = false;
-uint64_t sessionStart = 0;
+bool clawArmed = false;      // the jaws have been open since the last grab attempt (only then can they close on something)
+bool clawOnObject = true;    // something is between the jaws: they stop at 0 instead of closing further
 int placements = 0;
 
 double goalTop(int type) { return opt.drawHeights ? kGoalTopDraw[type] : kGoalTop[type]; }
@@ -1024,9 +1028,13 @@ static void releaseHeld() {
 
 static void objectsStep(uint64_t t) {
     MotorDev& claw = motor(wiring.claw);
-    // what the robot commanded (not the HOLD loop's own correction voltage)
-    const bool intaking = claw.exists && claw.kind == kVolt && claw.val * claw.mount > 4000;
-    const bool outtaking = claw.exists && claw.kind == kVolt && claw.val * claw.mount < -4000;
+    // 17 Dec: PINCH claw. What it does follows from where the jaws are, not from the motor voltage.
+    const double jaw = claw.exists ? r2d(claw.mount * claw.pos) : 0.0;
+    const bool jawsOpen = jaw > kClawLetGoDeg;
+    if (jawsOpen) clawArmed = true;
+    // a grab attempt: the jaws arrive shut after having been open, with nothing held
+    const bool closedNow = clawArmed && jaw < kClawGripDeg && heldObj < 0;
+    bool inJaws = false;
     const double rise = liftRiseIn(r2d(lift.a));
     double cx, cy; clawPoint(cx, cy);
     const double fx = std::sin(body.th), fy = std::cos(body.th), rx = std::cos(body.th), ry = -std::sin(body.th);
@@ -1043,47 +1051,6 @@ static void objectsStep(uint64_t t) {
             ld.presented = ld.queue[ld.next++];
             objs[ld.presented].state = kStanding;
             logLine(fmt("[loader] %s presented at (%.2f, %.2f)", objs[ld.presented].name.c_str(), objs[ld.presented].x, objs[ld.presented].y));
-        }
-    }
-    // intake sessions (for grab-miss diagnostics)
-    if (intaking && !intakeSession) { intakeSession = true; sessionGrabbed = false; sessionStart = t; }
-    if (!intaking && intakeSession) {
-        intakeSession = false;
-        // Rollers stopping (HOLD) with an object already between them pinch it, even if it is not
-        // drawn all the way back to the seat yet.
-        if (heldObj < 0 && !outtaking && rise <= kGrabMaxRiseIn)
-            for (size_t i = 0; i < objs.size(); ++i) {
-                Obj& o = objs[i];
-                if (o.state != kStanding) continue;
-                const double along = (o.x - cx) * fx + (o.y - cy) * fy;
-                const double lat = (o.x - cx) * rx + (o.y - cy) * ry;
-                if (std::fabs(lat) > truth.grabLatIn || along > truth.grabAheadIn || along < -kGrabBehindIn) continue;
-                o.state = kHeld; heldObj = (int)i; sessionGrabbed = true;
-                o.dz = -rise; o.latOff = kGrabKeepFrac * lat;
-                for (auto& ld : loaders)
-                    if (ld.presented == (int)i) { ld.presented = -1; ld.presentAt = t + kRefillMs; }
-                ++counters.grabs;
-                event(fmt("\"type\": \"grab\", \"object\": \"%s\", \"lat_in\": %.3f, \"pushed_in\": %.3f, \"short_of_seat_in\": %.2f", o.name.c_str(), lat, o.pushed, along));
-                logLine(fmt("[grab] %s pinched by the stopped rollers %.2f in short of the seat (lat %+.2f in, pushed %.2f in first)", o.name.c_str(), along, lat, o.pushed));
-                break;
-            }
-        if (!sessionGrabbed && heldObj < 0) {
-            int bi = -1; double bd = 1e9;
-            for (size_t i = 0; i < objs.size(); ++i)
-                if (objs[i].state == kStanding || objs[i].state == kTipped) {
-                    const double d = std::hypot(objs[i].x - cx, objs[i].y - cy);
-                    if (d < bd) { bd = d; bi = (int)i; }
-                }
-            std::string desc = "nothing near";
-            if (bi >= 0) {
-                const double along = (objs[bi].x - cx) * fx + (objs[bi].y - cy) * fy;
-                const double lat = (objs[bi].x - cx) * rx + (objs[bi].y - cy) * ry;
-                desc = fmt("nearest %s%s: along %+.2f lat %+.2f in, claw rise %.2f in", objs[bi].name.c_str(),
-                           objs[bi].state == kTipped ? " (TIPPED)" : "", along, lat, rise);
-            }
-            ++counters.grabMiss;
-            event(fmt("\"type\": \"grab_miss\", \"intake_ms\": %llu, \"detail\": \"%s\"", (unsigned long long)(t - sessionStart), desc.c_str()));
-            logLine("[grab] MISS after " + std::to_string(t - sessionStart) + " ms of intake, " + desc);
         }
     }
     auto tip = [&](Obj& o, const char* by) {
@@ -1120,7 +1087,7 @@ static void objectsStep(uint64_t t) {
             }
         }
         heldNear = nearG;
-        if (outtaking) { if (++outMs >= truth.releaseMs) releaseHeld(); }
+        if (jawsOpen) { if (++outMs >= truth.releaseMs) releaseHeld(); }
         else outMs = 0;
     } else outMs = 0;
     for (size_t i = 0; i < objs.size(); ++i) {
@@ -1144,27 +1111,47 @@ static void objectsStep(uint64_t t) {
             continue;
         }
         const bool canGrip = heldObj < 0 && rise <= kGrabMaxRiseIn;
-        if (canGrip && intaking && along <= truth.grabAheadIn && along >= -kGrabBehindIn) {
-            const double step = kPullInPerS * std::min(1.0, std::fabs(claw.val) / 12000.0) * 0.001;
-            if (along <= step) {
-                o.state = kHeld; heldObj = (int)i; sessionGrabbed = true;
+        const bool shutEmpty = canGrip && !jawsOpen && !clawArmed;   // closed jaws meet it with their tips
+        const double face = shutEmpty ? truth.grabAheadIn : -kGrabBehindIn;
+        if (canGrip && !shutEmpty && along <= truth.grabAheadIn && along >= -kGrabBehindIn) {
+            inJaws = true;   // between the open (or closing) jaws
+            if (closedNow) {
+                o.state = kHeld; heldObj = (int)i; clawArmed = false;
                 o.dz = -rise; o.latOff = kGrabKeepFrac * lat;
                 for (auto& ld : loaders)
                     if (ld.presented == (int)i) { ld.presented = -1; ld.presentAt = t + kRefillMs; }
                 ++counters.grabs;
-                event(fmt("\"type\": \"grab\", \"object\": \"%s\", \"lat_in\": %.3f, \"pushed_in\": %.3f", o.name.c_str(), lat, o.pushed));
-                logLine(fmt("[grab] %s seated (lat %+.2f in, pushed %.2f in first)", o.name.c_str(), lat, o.pushed));
-                continue;
+                event(fmt("\"type\": \"grab\", \"object\": \"%s\", \"lat_in\": %.3f, \"pushed_in\": %.3f, \"short_of_seat_in\": %.2f", o.name.c_str(), lat, o.pushed, along));
+                logLine(fmt("[grab] %s pinched %.2f in short of the seat (lat %+.2f in, pushed %.2f in first)", o.name.c_str(), along, lat, o.pushed));
             }
-            o.x -= fx * step; o.y -= fy * step;   // rollers pull it in
-        } else if (along < -kGrabBehindIn && along > -kGrabBehindIn - 1.5 && rise - 0.25 < kCupPinH) {
-            // claw (or the object it holds) drove into it without the rollers taking it
-            const double push = -kGrabBehindIn - along;
+        } else if (along < face && along > -kGrabBehindIn - 1.5 && rise - 0.25 < kCupPinH) {
+            // the back of the open claw, the tips of a shut one or the object it holds drove into it
+            const double push = face - along;
             o.x += fx * push; o.y += fy * push;
             o.pushed += push;
             if (o.pushed > kTipPushIn) tip(o, heldObj >= 0 ? "the held object" : rise > kGrabMaxRiseIn ? "the raised claw" : "the claw");
         }
     }
+    if (closedNow && clawArmed) {   // the jaws closed on nothing
+        clawArmed = false;
+        int bi = -1; double bd = 1e9;
+        for (size_t i = 0; i < objs.size(); ++i)
+            if (objs[i].state == kStanding || objs[i].state == kTipped) {
+                const double d = std::hypot(objs[i].x - cx, objs[i].y - cy);
+                if (d < bd) { bd = d; bi = (int)i; }
+            }
+        std::string desc = "nothing near";
+        if (bi >= 0) {
+            const double along = (objs[bi].x - cx) * fx + (objs[bi].y - cy) * fy;
+            const double lat = (objs[bi].x - cx) * rx + (objs[bi].y - cy) * ry;
+            desc = fmt("nearest %s%s: along %+.2f lat %+.2f in, claw rise %.2f in", objs[bi].name.c_str(),
+                       objs[bi].state == kTipped ? " (TIPPED)" : "", along, lat, rise);
+        }
+        ++counters.grabMiss;
+        event(fmt("\"type\": \"grab_miss\", \"intake_ms\": 0, \"detail\": \"%s\"", desc.c_str()));
+        logLine("[grab] MISS, the jaws closed on nothing, " + desc);
+    }
+    clawOnObject = heldObj >= 0 || inJaws;
 }
 
 // ================================================================ physics step
@@ -1325,6 +1312,10 @@ void worldStep(uint64_t t) {
         const double tau = motorTorque(m, m.vel);
         m.vel += tau / m.rotorJ * dt;
         m.vel = towardZero(m.vel, motorFric(m) / m.rotorJ * dt);
+        if (p == wiring.claw) {   // pinch claw: the jaws stop on the open stop and on what they close on
+            const double jaw = r2d(m.mount * m.pos), lo = clawOnObject ? 0.0 : -kClawPastDeg, v = m.mount * m.vel;
+            if ((jaw >= kClawTravelDeg && v > 0) || (jaw <= lo && v < 0)) m.vel = 0;
+        }
     }
     // ---- motor shaft positions from the mechanisms
     const double vL2 = body.v + body.w * hw, vR2 = body.v - body.w * hw;

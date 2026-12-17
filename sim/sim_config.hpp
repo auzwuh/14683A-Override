@@ -220,7 +220,7 @@ constexpr double kSwayHz = 3.0, kSwayZeta = 0.15, kSwayFullRiseIn = 30.0;   // A
 // ---- Toggle spinner (final CAD, robot frame: forward, up, right of the FRAME centre) and the Toggle on the red wall
 // Only the RIGHT side is assembled in the CAD: the right 5.5 W motor chain-drives the one paddle. The left motor has a
 // sprocket but no chain, 18T or paddle, so in the sim it spins free (the robot code also treats the two as not linked).
-constexpr double kPaddleAxisFwdIn = 7.628, kPaddleAxisUpIn = 13.004;   // 18T sprocket axis, on the right tower plates
+constexpr double kPaddleAxisFwdIn = 6.628, kPaddleAxisUpIn = 13.004;   // 18T sprocket axis, on the right tower plates. Forward: CAD 7.628, minus 1.0 from the FIELD (17 Dec: from a 2.9 in stand-off the built paddle was 1 in short of the Toggle, from 1.9 it works)
 constexpr double kPaddleRightLoIn = 5.38, kPaddleRightHiIn = 7.41;     // the paddle occupies this band (right side only)
 constexpr double kPaddleLongIn = 3.5, kPaddleShortIn = 1.5;            // radius of its two ends about that axis. 17 Dec: the BUILT paddle, measured by Austin (CAD: 1.847 and 1.355)
 constexpr double kPaddleRatio = 18.0 / 8.0;      // motor turns per paddle turn (CAD tooth count; the CAD sprockets cannot mesh as drawn)
@@ -257,7 +257,12 @@ constexpr double kGrabAheadIn = 1.75;       // rollers reach this far ahead of t
 constexpr double kGrabBehindIn = 0.75;      // object can be this far "inside" before it is pushed
 constexpr double kGrabMaxRiseIn = 2.0;      // claw within this of pickup height still grips
 constexpr double kTipPushIn = 1.0;          // a standing Cup pushed further than this tips over
-constexpr double kPullInPerS = 15.0;        // rollers draw an object in at this speed at 12 V
+// 17 Dec: the claw is a PINCH claw (one motor, + opens, - closes), it was modelled as rollers until today.
+// Jaw position in claw motor degrees: 0 = closed on an object (where it starts, on the preload).
+constexpr double kClawTravelDeg = 98.0;     // closed on an object -> open stop. Measured by Austin, 17 Dec
+constexpr double kClawPastDeg = 20.0;       // with nothing between the jaws they close this much further. ASSUMED
+constexpr double kClawLetGoDeg = 15.0;      // opened this far the object is free. ASSUMED
+constexpr double kClawGripDeg = 3.0;        // within this of closed the jaws hold what is between them
 constexpr int kReleaseMs = 80;              // outtake time before the object leaves the grip. ASSUMED, --release-ms
                                             // (the route waits 200 ms after rclaw::release(), the code outtakes for 300)
 constexpr double kReleaseFwdIn = 0.5;       // forward carry of a released object. ASSUMED, --release-fwd

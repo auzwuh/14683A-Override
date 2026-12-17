@@ -82,7 +82,6 @@ std::int32_t Motor::set_reversed_all(const bool reverse)  { return {}; }
 std::int32_t Motor::set_voltage_limit_all(const std::int32_t limit) const { return {}; }
 std::int32_t Motor::set_zero_position_all(const double position) const { return {}; }
 std::int32_t Motor::tare_position_all(void) const { return {}; }
-std::int32_t MotorGroup::move_absolute(const double position, const std::int32_t velocity) const { return {}; }
 std::int32_t MotorGroup::modify_profiled_velocity(const std::int32_t velocity) const { return {}; }
 double MotorGroup::get_target_position(const std::uint8_t index) const { return {}; }
 std::vector<double> MotorGroup::get_target_position_all(void) const { return {}; }

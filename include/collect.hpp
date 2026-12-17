@@ -176,9 +176,9 @@ inline void run() {
             if (liftCmd == 0) dr4b::motors().brake();
             else dr4b::motors().move(liftCmd);
         }
-        if (controller.holding(Button::L1) && !rclaw::driverHasObject()) rclaw::intake();
-        else if (controller.holding(Button::L2)) rclaw::motor().move_voltage(-12000);
-        else rclaw::hold();
+        if (controller.holding(Button::L1)) rclaw::driveOpen();
+        else if (controller.holding(Button::L2)) rclaw::driveClose();
+        else rclaw::idle();
         const auto [l, r] = drive_mix::mix(controller.raw().get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y),
                                            controller.raw().get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X));
         chassis.tank(l, r);
@@ -191,7 +191,7 @@ inline void run() {
             std::snprintf(buf, sizeof buf,
                 "DATA COLLECT   SD card: %s   battery %.0f%%\n"
                 "A = set claw stop (object in)   Y = save lift   LEFT = undo\n"
-                "Lift  M %.0f   angle %.1f\n"
+                "Lift  M %.0f   angle %.1f   CLAW MOTOR %.0f deg\n"
                 "Dist  front %.2f   left %.2f   right %.2f in\n"
                 "Claw  now %d mm   L1 stops under %.0f mm\n"
                 "Pose  heading %.1f   x %.1f   y %.1f\n"
@@ -201,7 +201,7 @@ inline void run() {
                 "Lift points (R2 goes to #%d):\n%s\n"
                 "%s",
                 sdOk ? "yes" : "NO", pros::battery::get_capacity(),
-                liftMotorDeg(), dr4b::angle(),
+                liftMotorDeg(), dr4b::angle(), rclaw::motorDeg(),
                 inchesOf(frontDist), inchesOf(leftDist), inchesOf(rightDist),
                 static_cast<int>((rclaw::kSensorFitted ? rclaw::sensor().get() : 0)), rclaw::kDriverStopMm,
                 p.theta, p.x, p.y,
@@ -215,7 +215,7 @@ inline void run() {
         if (now - lastCtl > 150) {
             static int line = 0;
             lastCtl = now;
-            if (line == 0) controller.raw().print(0, 0, "M%4.0f C%3d stop%3.0f ", liftMotorDeg(), static_cast<int>(std::clamp<long>((rclaw::kSensorFitted ? rclaw::sensor().get() : 0), 0, 999)), rclaw::kDriverStopMm);
+            if (line == 0) controller.raw().print(0, 0, "M%4.0f claw%7.0f  ", liftMotorDeg(), rclaw::motorDeg());   // claw motor degrees
             else if (line == 1) controller.raw().print(1, 0, "F%5.1f L%5.1f R%5.1f", inchesOf(frontDist), inchesOf(leftDist), inchesOf(rightDist));
             else controller.raw().print(2, 0, "%-19.19s", note[0] ? note : (calState == 1 ? "Cal saved" : "Cal: hold A 1s"));
             line = (line + 1) % 3;

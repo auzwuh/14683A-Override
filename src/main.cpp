@@ -8,6 +8,19 @@
 #include "gen/setup.hpp"
 #include "skills_support.hpp"
 #include "auto_calib.hpp"
+#include "pros/apix.h"
+
+// 17 Dec, at the competition: plugged into field control the program sends NOTHING to the terminal. All the
+// [levels], [preflight], [square], [reset] and route lines otherwise go out over the radio next to the driver's
+// sticks. Called at every entry point, because the field cable can go in before or after the program starts.
+// Off the field (pits, practice with the cable in the controller) the terminal works as before.
+void quietOnField() {
+    static bool done = false;
+    if (done || !pros::competition::is_connected()) return;
+    done = true;
+    pros::c::serctl(SERCTL_DEACTIVATE, reinterpret_cast<void*>(0x74756f73));   // "sout"
+    pros::c::serctl(SERCTL_DEACTIVATE, reinterpret_cast<void*>(0x72726573));   // "serr"
+}
 
 
 using DriveMode = arc::Controller::DriveMode;
@@ -204,6 +217,7 @@ robot::AutonSelector autonSelector(autonSelectorConfig, autonRoutines);
 void initialize() {
     // Startup takes about 3 s while the two IMUs calibrate. The controller says so, and afterwards
     // shows how long each part took: I = IMUs, T = everything.
+    quietOnField();
     const std::uint32_t initStart = pros::millis();
     controller.raw().print(0, 0, "Starting, keep still");
     chassis.calibrate();
@@ -231,12 +245,15 @@ void pidTestPause() { pros::delay(500); }
 
 // Disabled on the field: the picked auton stays on the controller screen, so the pick can be
 // checked from the driver station before the match starts.
+extern const robot::AutonFunc kRunThisAuton;   // set further down: when it is, the Brain screen pick is not what runs
 void showSelectionWhileDisabled() {
     std::size_t shown = static_cast<std::size_t>(-1);
     while (true) {
+        quietOnField();
         const std::size_t index = autonSelector.selectedIndex();
         if (index != shown) {
-            controller.raw().print(0, 0, "%-19.19s", index < autonRoutines.size() ? autonRoutines[index].first.c_str() : "?");
+            if (kRunThisAuton) controller.raw().print(0, 0, "%-19.19s", "Auton FIXED in code");
+            else controller.raw().print(0, 0, "%-19.19s", index < autonRoutines.size() ? autonRoutines[index].first.c_str() : "?");
             shown = index;
         }
         pros::delay(100);
@@ -433,6 +450,7 @@ void Auton::pidTest() {
 const robot::AutonFunc kRunThisAuton = Auton::matchRed2Safe;   // Austin, 17 Dec: red alliance, back on the audience wall
 
 void autonomous() {
+    quietOnField();
     calib::clawFromPreload();   // claw sensor value from the preload, when the code has none
 #ifndef SIM_REPO_DIR   // the simulator keeps picking its routine with SIM_AUTON
     if (kRunThisAuton) { kRunThisAuton(); return; }
@@ -448,7 +466,9 @@ void opcontrol() {
 #ifdef COLLECT_MODE
     collect::run();
 #endif
+    quietOnField();
     controller.raw().rumble(".");
+    rclaw::motorDeg();   // start the claw motor counter at 0
     chassis.cancelAllMotions();  // an auton move cut off mid-run would otherwise keep fighting the sticks
     // An auton cut off during the Toggle visit leaves the drive on HOLD (toggleVisit) or BRAKE (closeToWall)
     chassis.setBrakeMode(pros::E_MOTOR_BRAKE_COAST);
@@ -496,9 +516,10 @@ void opcontrol() {
         }
         // Lift readout for tuning the stages: lift angle (deg) and raw motor degrees, line 2
         static std::uint32_t lastLiftPrint = 0;
-        if (pros::millis() - lastLiftPrint > 250 && pros::millis() - lastPrint > 60) {
-            controller.raw().print(1, 0, "M %4.0f A %4.1f C %3d  ", lift_ctrl::meanFinite(dr4b::motors().get_position_all()),
-                                   dr4b::angle(), rclaw::kSensorFitted ? static_cast<int>(std::clamp<long>(rclaw::sensor().get(), 0, 999)) : 0);
+        // not on the field: it is a tuning readout, and 4 screen updates a second ride on the same radio as the sticks
+        if (!pros::competition::is_connected() && pros::millis() - lastLiftPrint > 250 && pros::millis() - lastPrint > 60) {
+controller.raw().print(1, 0, "M%4.0f A%3.0f C%6.0f ", lift_ctrl::meanFinite(dr4b::motors().get_position_all()),
+                                   dr4b::angle(), rclaw::motorDeg());   // C = claw motor degrees since the program started
             lastLiftPrint = lastPrint = pros::millis();
         }
 
@@ -528,10 +549,10 @@ void opcontrol() {
         // the paddle reaches the Toggle). Y held also spins the Toggle motors, below
         static uint32_t clawOpenUntil = 0;
         if (controller.pressed(Button::Y)) clawOpenUntil = pros::millis() + kClawOpenMs;
-        if (controller.holding(Button::L1) && !rclaw::driverHasObject()) { clawOpenUntil = 0; rclaw::intake(); }
-        else if (controller.holding(Button::L2)) rclaw::motor().move_voltage(-12000);
-        else if (pros::millis() < clawOpenUntil) rclaw::motor().move_voltage(12000);   // opens the claw: the L1 direction (16 Dec, out was the wrong way)
-        else rclaw::hold();
+        // Pinch claw: L1 opens (until its open stop), L2 closes (98 motor deg from open, no further)
+        if (controller.holding(Button::L1) || pros::millis() < clawOpenUntil) rclaw::driveOpen();
+        else if (controller.holding(Button::L2)) rclaw::driveClose();
+        else rclaw::idle();
 
         // Toggle: both motors full power for as long as Y is held
         if (controller.holding(Button::Y)) toggleMotors.move(127);

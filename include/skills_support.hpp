@@ -440,7 +440,11 @@ namespace toggle {
 // gap between the front rails and the wall here.
 // 2.7 = ESTIMATE, not tried: Austin measured the built paddle at 3.5 in (long end) and 1.5 in (short end) from its
 // axle, the CAD one is 1.85 and 1.36. Standing 1.65 in further back puts the long tip where the CAD tip reached.
-inline double kGapIn = 2.7;
+// 2.9 (17 Dec): simulated with the built paddle, the long end stalls on the top of the wall from 2.7 in (29 of 32
+// runs) and works from 2.85 to 2.95. That rests on CAD heights and the window is only 0.1 in wide: MEASURE it.
+// 1.9 (17 Dec, FIRST RUN ON THE FIELD): from 2.9 the paddle was very close but about 1 in short of the Toggle.
+// The simulated window (2.85 to 2.95) was wrong, the field decides.
+inline double kGapIn = 1.9;
 inline double kMotorTurnsPerPaddleTurn = 18.0 / 8.0;   // CHECK the real sprockets
 inline double kFlipTurns = 2.0;   // paddle turns per skills visit (TUNE until the Toggle ends red; yellow to red is 2 steps)
 inline int kRpm = 200;            // 5.5 W motor speed. Flip the port signs if it spins the wrong way
@@ -489,6 +493,12 @@ inline arc::MotorGroup& motor() {
     (void)braked;
     return clawRollers;
 }
+// Claw motor counter (17 Dec): degrees the claw motor has turned since the program started, + = the L1 direction.
+inline double motorDeg() {
+    static const bool units = (clawRollers.set_encoder_units_all(pros::E_MOTOR_ENCODER_DEGREES), clawRollers.tare_position_all(), true);
+    (void)units;
+    return lift_ctrl::meanFinite(clawRollers.get_position_all());
+}
 inline pros::Distance& sensor() { return clawSensor; }
 // DRIVER: L1 stops pulling in once the claw sensor reads under this, so the rollers do not keep
 // grinding on an object that is already in. STARTING VALUE, not measured: read the empty claw and
@@ -505,21 +515,88 @@ inline bool hasObject() {
     const int mm = sensor().get();
     return mm > 0 && mm < kSeesObjectMm;
 }
-inline void intake() { motor().move_voltage(12000); }
 inline void hold() {
     if (kHoldMv == 0) motor().brake();
     else motor().move_voltage(kHoldMv);
 }
+// ---- The claw is a PINCH claw (Austin, 17 Dec, at the competition): one motor opens and closes it.
+// + (the L1 direction) OPENS, - (L2) CLOSES. From fully open to closed on an object the motor turns 98 deg, and
+// past that it grabs too tight. Before today this code drove it like rollers, with the directions the other way
+// round: release() CLOSED the claw, so no auton could let go of anything.
+// Where the claw is when the program starts varies, so the open end is found by itself: every time the claw is
+// opened it runs until it stops on its open stop, and that spot is the zero. From then on closing goes to exactly
+// kTravelDeg from it and no further. Until it has been opened once, closing is gentle and stops when it meets
+// something.
+inline double kTravelDeg = 106.0;    // motor deg, fully open -> as far as closing may go. Austin measured 98 to closed on an
+                                     // object. 17 Dec: 98 came out short after an auton because the zero had moved, so 8 deg of buffer
+inline int kOpenMv = 8000;           // opening, it ends on the open stop
+inline int kBlindCloseMv = 5000;     // closing before the open end is known
+inline bool homed = false;           // the open end has been found
+inline double openDeg = 0.0;         // counter value there
+inline std::uint32_t openSince = 0, closeSince = 0;
+inline double speedRpm() { return std::fabs(lift_ctrl::meanFinite(clawRollers.get_actual_velocity_all())); }
+// Call every loop while the claw should open. True once it is on its open stop.
+inline bool driveOpen() {
+    closeSince = 0;
+    if (openSince == 0) openSince = pros::millis();
+    if (pros::millis() - openSince > 200 && speedRpm() < 6.0) {
+        // 17 Dec: the zero only ever moves toward MORE open. After an auton it had moved the other way (the claw
+        // stopped short of its open stop once, on the object or on the 600 ms limit), and every close after that
+        // went too far. The real open stop is the most open the claw has ever been.
+        const double p = motorDeg();
+        if (!homed || p > openDeg) {
+            std::printf("[claw] open stop at %.0f motor deg%s\n", p, homed ? " (was less open)" : "");
+            openDeg = p;
+        }
+        homed = true;
+        motor().brake();
+        return true;
+    }
+    motor().move_voltage(kOpenMv);
+    return false;
+}
+// Call every loop while the claw should close.
+inline void driveClose() {
+    openSince = 0;
+    if (homed) { motor().move_absolute(openDeg - kTravelDeg, 200); return; }   // the motor stops itself there
+    if (closeSince == 0) closeSince = pros::millis();
+    if (pros::millis() - closeSince > 150 && speedRpm() < 8.0) motor().brake();
+    else motor().move_voltage(-kBlindCloseMv);
+}
+// Neither: stay where it is
+inline void idle() { openSince = closeSince = 0; hold(); }
+// Opens in the background, at most 900 ms
+inline void openInBackground() {
+    pros::Task([] {
+        openSince = 0;
+        const auto end = pros::millis() + 900;
+        while (pros::millis() < end && !driveOpen()) pros::delay(10);
+        motor().brake();
+        openSince = 0;
+    }, "claw-open");
+}
+// Start of an auton: squeeze what is in the claw, in the background, then hold it. The open end is not known yet at
+// that point, so this is by time and voltage, not by degrees.
+inline int kGripMv = 8000, kGripMs = 300;
+inline void gripTight() {
+    pros::Task([] {
+        motor().move_voltage(-kGripMv);
+        pros::delay(kGripMs);
+        motor().brake();
+    }, "claw-grip");
+}
+// Autons. intake() was "rollers on" for the drive in: for a pinch claw that is "open, ready for the object".
+inline void intake() { openInBackground(); }
 inline void release() {
     std::printf("[t %5.2f] release\n", skills::elapsedMs() / 1000.0);
-    motor().move_voltage(-12000);
-    pros::Task([] { pros::delay(kReleaseMs); motor().move_voltage(0); });
+    openInBackground();
 }
-// Returns as soon as the object is seen, waits up to timeoutMs if it is late.
+// The grab: closes for timeoutMs, then holds. With the claw sensor fitted it returns as soon as the object is seen.
 inline bool confirmGrip(int timeoutMs) {
     const auto end = pros::millis() + timeoutMs;
-    while (pros::millis() < end && !hasObject()) pros::delay(10);
-    hold();
+    while (pros::millis() < end && !hasObject()) { driveClose(); pros::delay(10); }
+    closeSince = 0;
+    if (!homed) hold();   // homed: the motor keeps holding the closed position
     const bool ok = hasObject();
     std::printf("[t %5.2f] grip %s\n", skills::elapsedMs() / 1000.0, ok ? "ok" : "NOT SEEN");
     return ok;

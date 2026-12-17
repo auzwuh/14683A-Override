@@ -73,7 +73,7 @@ constexpr float kStartX = -37.40f, kStartY = 59.94f;
 // kPreloadDeeperIn: stop this much closer to the Goal than goalStopIn(), never closer than the aligner seat. Simulated
 //   the robot stops 0.65 in before its target here and the Pin lands 0.5 in short of the post on average, with a
 //   start 0.5 in off along the wall it missed in 14 of 32 runs. 0 = goalStopIn() as it was.
-constexpr double kPreloadUpDeg = 1.5;
+constexpr double kPreloadUpDeg = 3.0;   // 17 Dec, first run on the field: 1.5 was a little low to get the Pin in, so 1.5 deg (0.6 in) more
 constexpr float kPreloadDeeperIn = 0.35f;
 constexpr float kPullY = 56.95f;                      // off the wall far enough to turn with the lift low
 constexpr float kGoalX = -23.40f, kGoalY = 46.80f;    // our Alliance Goal
@@ -110,6 +110,7 @@ void run(bool mirror, bool isBlue, bool wallStack = false, bool corner = false, 
     skills::markStart();
     skills::resetGoals();
     toggle::motors().brake();          // hold the paddle where it was parked (long end back)
+    rclaw::gripTight();                // 17 Dec (Austin, after the first run): squeeze the preload first, before anything moves
     localizer.beginSquare(true);       // leave with the heading of the wall it starts on
     pros::delay(250);
     localizer.endSquare(hdg(180.0f), true);

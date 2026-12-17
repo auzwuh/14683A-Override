@@ -15,5 +15,13 @@ void matchRed1Wall();
 void matchRed2Wall();
 void matchBlue1Wall();
 void matchBlue2Wall();
+void matchRed1Safe();
+void matchRed2Safe();
+void matchBlue1Safe();
+void matchBlue2Safe();
+void matchCornerBlueWall();
+void matchCornerAudienceWall();
+void matchCornerRedWall();
+void matchCornerFarWall();
 
 }

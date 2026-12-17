@@ -101,12 +101,16 @@ inline double kAlliance2[2] = {NAN, NAN};                     // second red Alli
 // WITHOUT bands the two 200 rpm motors are at their limit: about 7.6 N m at the 48T against a
 // 6.3 to 7.9 N m load at 37 deg, so the lift stalls part way up and a hold needs 5 to 6.4 V.
 // Bands should carry a third to a half of the lift's weight (2 to 4 N m at the 48T axle).
-inline double kP = 1.8, kD = 0.1, kG = 3.3;
+// 16 Dec, on the robot (red cartridges, two strings, no bands, empty claw): sent to 45 deg it stopped at
+// 43.1 to 43.6 in every run and stayed there. At that error kP, the full integral (2 V) and kG add up to
+// about 8 V, so the hold needs more than the trim was allowed to give. kG 3.3 -> 4.0, kIMaxV 2 -> 5.
+// NOT tested yet. If the lift now overshoots or hunts at the top, bring kIMaxV back toward 3.
+inline double kP = 1.8, kD = 0.1, kG = 4.0;
 inline double kTolDeg = 0.75;  // STARTING VALUE (about 4 motor deg). The lift counts as there inside this.
                                // Keep kTolDeg x 0.42 in per deg under kDropClearIn, or releases land low
 // Integral, volts per deg second. 0 = off. Tune kP, kD and kG first, then add a little if the
 // lift stops a degree or two off target. It only acts inside kIZoneDeg and is capped at kIMaxV.
-inline double kI = 4.0, kIZoneDeg = 3.0, kIMaxV = 2.0;
+inline double kI = 4.0, kIZoneDeg = 3.0, kIMaxV = 5.0;
 // Most volts the controller may use to let the lift DOWN. With the string the motors only unwind
 // and the lift's own weight brings it down. Too many volts unwinds faster than the lift falls.
 inline double kMaxDownV = 12.0;   // no limit while testing (upstream 5.0 for the string)
@@ -430,6 +434,13 @@ inline void computeRouteTargets() {
 // the Toggle. Before a run park the paddle with its long end pointing BACK:
 // flip() turns whole turns, so it ends where it started.
 namespace toggle {
+// How far the front rails stand from the wall while the paddle spins. ONE number for skills and every match auton.
+// 1.08 is for the CAD paddle (it works from 0.8 to 1.4). 17 Dec: the built paddle is longer and would hit the wall
+// from there. MEASURE: drive at a Toggle, find where Y turns it without the paddle touching the wall, and put the
+// gap between the front rails and the wall here.
+// 2.7 = ESTIMATE, not tried: Austin measured the built paddle at 3.5 in (long end) and 1.5 in (short end) from its
+// axle, the CAD one is 1.85 and 1.36. Standing 1.65 in further back puts the long tip where the CAD tip reached.
+inline double kGapIn = 2.7;
 inline double kMotorTurnsPerPaddleTurn = 18.0 / 8.0;   // CHECK the real sprockets
 inline double kFlipTurns = 2.0;   // paddle turns per skills visit (TUNE until the Toggle ends red; yellow to red is 2 steps)
 inline int kRpm = 200;            // 5.5 W motor speed. Flip the port signs if it spins the wrong way
@@ -465,6 +476,10 @@ inline void flip() {
 
 // =============================================================== roller claw
 namespace rclaw {
+// 16 Dec: the claw distance sensor is NOT on the robot (hardware). With false nothing reads port 3: every grab
+// runs on its timer (confirmGrip waits its full time and counts as held), floor creeps drive their full length,
+// and L1 never stops by itself. Set true once the sensor is wired, nothing else has to change.
+inline bool kSensorFitted = false;
 inline double kSeesObjectMm = NAN;  // claw sensor reading with a Cup/Pin in the throat (MEASURE)
 inline int kHoldMv = 0;             // small inward voltage that keeps the grip. 0 = motor HOLD brake (tune)
 inline int kReleaseMs = 300;        // outtake time to drop the object (start value, tune). 0 would drop nothing
@@ -481,12 +496,12 @@ inline pros::Distance& sensor() { return clawSensor; }
 // NAN = L1 never stops by itself. Autons do not use it, they learn their own value from the preload.
 inline double kDriverStopMm = NAN;   // OFF for now (15 Dec) while the sensor position is tuned. It was 62.0: a Pin pulled fully in read 47 mm, plus 15
 inline bool driverHasObject() {
-    if (std::isnan(kDriverStopMm)) return false;
+    if (!kSensorFitted || std::isnan(kDriverStopMm)) return false;
     const int mm = sensor().get();
     return mm > 0 && mm < kDriverStopMm;
 }
 inline bool hasObject() {
-    if (std::isnan(kSeesObjectMm)) return false;
+    if (!kSensorFitted || std::isnan(kSeesObjectMm)) return false;
     const int mm = sensor().get();
     return mm > 0 && mm < kSeesObjectMm;
 }
@@ -513,6 +528,7 @@ inline bool confirmGrip(int timeoutMs) {
 // Cup+Pin. Cancels the drive motion the moment the Cup is in the throat, so the
 // robot never keeps pushing a Cup it has already reached (that is what tips them).
 inline void stopDriveOnObject(int timeoutMs) {
+    if (!kSensorFitted) return;   // nothing to watch, the creep drives its full length
     pros::Task([timeoutMs] {
         pros::delay(30);  // let the motion start
         const auto end = pros::millis() + timeoutMs;
@@ -677,8 +693,8 @@ class WallLocalizer {
         // passes close to the wall stack Cups at the lane Goal stops and those fixes are rejected.
         // rightIn is the tower face (4.25) plus the sensor. calib::run() measures the offset along the
         // beam (biasIn), so only forwardIn has to be right here.
-        {&distLeft(), -4.96, 0.49, -90.0, NAN},  // left tower outer face, 6.6 in up
-        {&distRight(), 4.96, 0.49, 90.0, NAN},   // right tower outer face, 6.6 in up, chain 0.18 in outside it
+        {&distLeft(), -4.96, 0.49, -90.0, -0.64},  // left tower outer face, 6.6 in up. biasIn MEASURED 16 Dec, one run
+        {&distRight(), 4.96, 0.49, 90.0, 1.10},   // right tower outer face, 6.6 in up, chain 0.18 in outside it. biasIn MEASURED 16 Dec, one run
     };
     bool verbose = true;
 
@@ -769,7 +785,10 @@ class WallLocalizer {
         double range = NAN;
         const char* how = uncal ? "front sensor UNCALIBRATED (bias 0)" : "front sensor";
         if (std::isfinite(p0.x) && std::isfinite(p0.y) && std::isfinite(p0.theta) && !std::isnan(m.forwardIn)) {
-            if (m.dev && s[0].spread <= kMaxSpreadIn && d <= kTrustRangeIn) {
+            // 16 Dec: with the lift up the front sensor read 0.04 and 0.07 in facing a wall 5 to 8 in away
+            // (something of the robot is in its beam). The sensor cannot read under 0.8 in, so a reading
+            // that small is not the wall: go by the odometry instead of stopping where the robot stands.
+            if (m.dev && s[0].spread <= kMaxSpreadIn && d <= kTrustRangeIn && s[0].med > 0.5) {
                 range = d;
             } else if (!std::isnan(m.rightIn)) {
                 DistanceMount g = m;
@@ -1129,7 +1148,7 @@ inline double kEmptyStopIn = 14.0;   // with nothing in the claw, stop this far 
 inline void resetGoals() { onGoal[0] = onGoal[1] = onGoal[2] = onGoal[3] = 0; holding = true; }   // start of a run
 // Call with the result of every rclaw::confirmGrip(). With no sensor value yet it assumes the grab worked.
 inline void noteGrip(bool seen) {
-    holding = seen || std::isnan(rclaw::kSeesObjectMm);
+    holding = seen || !rclaw::kSensorFitted || std::isnan(rclaw::kSeesObjectMm);
     if (!holding) std::printf("[t %5.2f] nothing in the claw, the next placement is skipped\n", elapsedMs() / 1000.0);
 }
 // units: 1 for a bare Pin, 2 for a Cup+Pin
@@ -1201,9 +1220,16 @@ inline void liftGate(int timeoutMs) {
 // Fixes the pose off the wall, closes to gapIn with the drive held (the paddle would push
 // a coasting robot back out of reach), then spins the paddle. Skipped when the lift is
 // not up at kToggleUp, because the held Pin would be pressed on the wall.
+inline double kToggleLowDeg = 3.0;   // the Toggle visit goes ahead with the lift up to this far under kToggleUp
 inline void toggleVisit(double frontIn, double gapIn) {
-    if (std::isnan(dr4b::kToggleUp) || dr4b::target().load() != dr4b::kToggleUp || !dr4b::waitSettled(400)) {
-        std::printf("[toggle] SKIPPED, the lift is not up at kToggleUp\n");
+    // 16 Dec: this wanted the lift SETTLED at kToggleUp. On the robot the lift stopped 1.4 to 1.9 deg short of
+    // its target and never counted as settled, which would have skipped every Toggle visit (30 points in a
+    // match). What matters is that the claw and Pin are above the wall: next to a wall the lift has to be
+    // above 35 deg, so up to kToggleLowDeg under kToggleUp (40) still goes ahead.
+    const bool aimed = !std::isnan(dr4b::kToggleUp) && dr4b::target().load() == dr4b::kToggleUp;
+    if (aimed) dr4b::waitSettled(400);
+    if (!aimed || !(dr4b::angle() >= dr4b::kToggleUp - kToggleLowDeg)) {
+        std::printf("[toggle] SKIPPED, the lift is at %.1f deg, not up at kToggleUp\n", dr4b::angle());
         return;
     }
     localizer.resetNow();
@@ -1235,7 +1261,8 @@ inline int preflight() {
     need(anyNan(dr4b::kShort, 4), "dr4b::kShort[0..3] (stacking model)");
     need(anyNan(dr4b::kAlliance, 5), "dr4b::kAlliance[0..4] (stacking model)");
     need(anyNan(dr4b::kTall, 3), "dr4b::kTall[0..2] (Tall Goal seat and base height)");
-    need(std::isnan(rclaw::kSeesObjectMm), "rclaw::kSeesObjectMm, every grip waits its full timeout and floor creeps never stop early");
+    need(rclaw::kSensorFitted && std::isnan(rclaw::kSeesObjectMm), "rclaw::kSeesObjectMm, every grip waits its full timeout and floor creeps never stop early");
+    if (!rclaw::kSensorFitted) std::printf("[preflight] no claw sensor fitted: grabs run on their timers\n");
     const char* mount[3] = {"front distance biasIn, no wall fixes from it", "left distance biasIn, no wall fixes from it",
                             "right distance biasIn, no wall fixes from it"};
     for (int i = 0; i < 3; ++i) need(std::isnan(localizer.mounts[i].biasIn), mount[i]);

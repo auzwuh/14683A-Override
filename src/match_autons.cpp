@@ -32,15 +32,20 @@ namespace {
 
 struct Pt { float x, y; };
 bool mirrored = false, blue = false;
+// 17 Dec: the corner between the blue wall and the audience wall (grey Short Goals). The Red 1 / Red 2 layout
+// turned over in the line through the field centre parallel to the red wall: y -> -y, heading -> 180 - heading.
+bool flipped = false;
 
 Pt at(float x, float y) {
     if (mirrored) { const float t = x; x = -y; y = -t; }
     if (blue) { x = -x; y = -y; }
+    if (flipped) y = -y;
     return {x, y};
 }
 float hdg(float h) {
     if (mirrored) h = 270.0f - h;
     if (blue) h += 180.0f;
+    if (flipped) h = 180.0f - h;
     return std::fmod(h + 720.0f, 360.0f);
 }
 
@@ -80,13 +85,17 @@ constexpr float kWallOutX = -31.45f, kWallOutY = 57.65f;   // back out of the wa
 constexpr float kWallOffY = 50.00f;                   // back off the Toggle to here before turning at the Goal with the wall Cup + Pin
 constexpr float kBackOffIn = 8.0f;                    // straight back off the Goal before steering (its base is between the rails)
 
-void run(bool mirror, bool isBlue, bool wallStack = false) {
+// corner = a grey Short Goal corner: the Toggle of that wall ONLY, the preload stays in the claw (see step 1).
+// NOT simulated, NOT run yet.
+// simple = the SAFE version (17 Dec): the preload and the Toggle only, the corner Cup + Pin is left out.
+void run(bool mirror, bool isBlue, bool wallStack = false, bool corner = false, bool simple = false) {
     mirrored = mirror;
     blue = isBlue;
+    flipped = corner;
     const Pt start = at(kStartX, kStartY), pull = at(kStartX, kPullY), goal = at(kGoalX, kGoalY), cup = at(kCupX, kCupY);
     const Pt wallCup = at(kWallCupX, kWallCupY), wallOut = at(kWallOutX, kWallOutY), wallOff = at(kToggleX, kWallOffY);
     const Pt laneIn = at(kLaneInX, kLaneY), lane = at(kToggleX, kLaneY), pre = at(kToggleX, kPreGapY), offWall = at(kToggleX, kOffWallY);
-    const auto alliance = dr4b::kAllianceGoal;
+    const auto alliance = corner ? dr4b::kShortGoal : dr4b::kAllianceGoal;
 
     chassis.setPose(start.x, start.y, hdg(180.0f));
     skills::markStart();
@@ -99,6 +108,9 @@ void run(bool mirror, bool isBlue, bool wallStack = false) {
 
     // 1. Preload onto the Alliance Goal
     chassis.moveToPoint(pull.x, pull.y, {.timeout = 471, .velocityExit = 20.0f, .errorExit = 1.5f});
+    // 17 Dec: in the grey corners the Short Goal starts with a Pin on it and the preload is a bare Pin, which
+    // cannot go on a Pin (it needs a Cup). So there the preload STAYS in the claw: Toggle only.
+    if (!corner) {
     skills::liftForGoal(alliance, 1);
     chassis.turnToPoint(goal.x, goal.y, {.timeout = 692, .velocityExit = 10.0f, .errorExit = 1.5f, .settleTimeMs = 80});
     skills::reachTo(goal.x, goal.y, skills::goalStopIn(alliance, 1), 855);
@@ -111,7 +123,9 @@ void run(bool mirror, bool isBlue, bool wallStack = false) {
     chassis.waitUntil(3.5f);
     dr4b::to(dr4b::kFloor);
     chassis.waitUntilDone();
+    }   // !corner (step 1)
 
+    if (!corner && !simple) {
     // 2. Corner Cup + Pin, 14 in from where the robot just squared on the wall: turn at it, creep in
     // with the rollers on, the claw sensor stops the creep
     chassis.turnToPoint(cup.x, cup.y, {.timeout = 900, .velocityExit = 10.0f, .errorExit = 1.5f, .settleTimeMs = 80});
@@ -138,6 +152,8 @@ void run(bool mirror, bool isBlue, bool wallStack = false) {
         if (wallStack) dr4b::to(dr4b::kFloor);
         chassis.waitUntilDone();
     }
+
+    }   // !corner
 
     // 2b. Wall stack (only on the "+ wall stack" rows). The three Cups touch, the claw wedges in on the
     // middle one and the claw sensor stops the creep. The robot comes in at an angle: square to the
@@ -180,7 +196,7 @@ void run(bool mirror, bool isBlue, bool wallStack = false) {
     chassis.moveToPoint(lane.x, lane.y, {.timeout = 1700, .velocityExit = 20.0f, .errorExit = 1.5f});
     chassis.turnToHeading(hdg(0.0f), {.timeout = 899, .velocityExit = 10.0f, .errorExit = 1.5f, .settleTimeMs = 80});
     chassis.moveToPoint(pre.x, pre.y, {.timeout = 280, .maxSpeed = 70.0f});
-    skills::toggleVisit(6.50f, 1.08f);
+    skills::toggleVisit(6.50f, toggle::kGapIn);
     std::printf("[t %5.2f] Toggle done\n", skills::elapsedMs() / 1000.0);
     // Off the wall and off the Toggle: a Toggle a robot touches is not set (SC4), and the Win Point
     // needs the robot off the Field Perimeter (SC8)
@@ -220,4 +236,15 @@ void matchRed1Wall() { run(false, false, true); }
 void matchRed2Wall() { run(true, false, true); }
 void matchBlue1Wall() { run(false, true, true); }
 void matchBlue2Wall() { run(true, true, true); }
+// SAFE: one Pin (the preload on the Alliance Goal) and the Toggle, nothing else
+void matchRed1Safe() { run(false, false, false, false, true); }
+void matchRed2Safe() { run(true, false, false, false, true); }
+void matchBlue1Safe() { run(false, true, false, false, true); }
+void matchBlue2Safe() { run(true, true, false, false, true); }
+// Blue wall / audience wall corner (17 Dec, at the competition). Either alliance.
+void matchCornerBlueWall() { run(false, false, false, true); }       // back on the blue wall
+void matchCornerAudienceWall() { run(true, false, false, true); }    // back on the audience wall
+// The opposite corner, red wall / far wall (grey Short Goals too): the two above turned half round.
+void matchCornerRedWall() { run(false, true, false, true); }         // back on the red wall, far-wall end
+void matchCornerFarWall() { run(true, true, false, true); }          // back on the far wall, red-wall end
 }  // namespace Auton

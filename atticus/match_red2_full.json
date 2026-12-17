@@ -1,0 +1,207 @@
+{
+    "initial": {
+        "position": [
+            140.18,
+            43.86
+        ],
+        "heading": 90.0
+    },
+    "nodes": [
+        {
+            "pos": [
+                140.18,
+                43.86
+            ],
+            "path_to_next": {},
+            "reverse": false,
+            "actions": [],
+            "actions_out": [],
+            "turn_mode": "turn",
+            "swing_dir": "auto",
+            "move_to_pose": false
+        },
+        {
+            "pos": [
+                140.18,
+                56.64
+            ],
+            "path_to_next": {},
+            "reverse": false,
+            "actions": [],
+            "actions_out": [],
+            "turn_mode": "turn",
+            "swing_dir": "auto",
+            "move_to_pose": false
+        },
+        {
+            "pos": [
+                177.52,
+                83.71
+            ],
+            "path_to_next": {},
+            "reverse": false,
+            "actions": [
+                {
+                    "type": "wait",
+                    "s": 0.4
+                }
+            ],
+            "actions_out": [
+                {
+                    "type": "wait",
+                    "s": 0.4
+                }
+            ],
+            "turn_mode": "turn",
+            "swing_dir": "auto",
+            "move_to_pose": false
+        },
+        {
+            "pos": [
+                140.18,
+                56.64
+            ],
+            "path_to_next": {},
+            "reverse": true,
+            "actions": [],
+            "actions_out": [],
+            "turn_mode": "turn",
+            "swing_dir": "auto",
+            "move_to_pose": false
+        },
+        {
+            "pos": [
+                116.42,
+                82.3
+            ],
+            "path_to_next": {},
+            "reverse": false,
+            "actions": [
+                {
+                    "type": "wait",
+                    "s": 0.4
+                }
+            ],
+            "actions_out": [
+                {
+                    "type": "wait",
+                    "s": 0.4
+                }
+            ],
+            "turn_mode": "turn",
+            "swing_dir": "auto",
+            "move_to_pose": false
+        },
+        {
+            "pos": [
+                172.83,
+                94.26
+            ],
+            "path_to_next": {},
+            "reverse": false,
+            "actions": [
+                {
+                    "type": "wait",
+                    "s": 0.4
+                }
+            ],
+            "actions_out": [
+                {
+                    "type": "wait",
+                    "s": 0.4
+                }
+            ],
+            "turn_mode": "turn",
+            "swing_dir": "auto",
+            "move_to_pose": false
+        },
+        {
+            "pos": [
+                177.03,
+                95.15
+            ],
+            "path_to_next": {},
+            "reverse": true,
+            "actions": [],
+            "actions_out": [],
+            "turn_mode": "turn",
+            "swing_dir": "auto",
+            "move_to_pose": false
+        },
+        {
+            "pos": [
+                135.48,
+                50.02
+            ],
+            "path_to_next": {},
+            "reverse": false,
+            "actions": [],
+            "actions_out": [],
+            "turn_mode": "turn",
+            "swing_dir": "auto",
+            "move_to_pose": false
+        },
+        {
+            "pos": [
+                287.18,
+                50.02
+            ],
+            "path_to_next": {},
+            "reverse": false,
+            "actions": [],
+            "actions_out": [],
+            "turn_mode": "turn",
+            "swing_dir": "auto",
+            "move_to_pose": false
+        },
+        {
+            "pos": [
+                287.18,
+                42.75
+            ],
+            "path_to_next": {},
+            "reverse": false,
+            "actions": [],
+            "actions_out": [],
+            "turn_mode": "turn",
+            "swing_dir": "auto",
+            "move_to_pose": false
+        },
+        {
+            "pos": [
+                287.18,
+                39.31
+            ],
+            "path_to_next": {},
+            "reverse": false,
+            "actions": [
+                {
+                    "type": "wait",
+                    "s": 2.0
+                }
+            ],
+            "actions_out": [
+                {
+                    "type": "wait",
+                    "s": 2.0
+                }
+            ],
+            "turn_mode": "turn",
+            "swing_dir": "auto",
+            "move_to_pose": false
+        },
+        {
+            "pos": [
+                287.18,
+                64.97
+            ],
+            "path_to_next": {},
+            "reverse": true,
+            "actions": [],
+            "actions_out": [],
+            "turn_mode": "turn",
+            "swing_dir": "auto",
+            "move_to_pose": false
+        }
+    ]
+}

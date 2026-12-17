@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 #include "dual_imu.hpp"
@@ -37,7 +38,7 @@ extern arc::DualIMU imu;
 extern arc::TrackingWheel verticalTrackingWheel;
 
 namespace calib {
-inline bool kSelfCalEnabled = false;   // OFF for now (15 Dec): the buttons that start run() do nothing. true brings them back
+inline bool kSelfCalEnabled = true;   // false = the buttons that start run() do nothing (it was off 15 Dec, back on 16 Dec)
 inline const char* kFile = "/usd/override_cal.txt";
 inline double kOutIn = 3.5;         // how far off the wall the robot turns. The back corners need 2.4 in. Kept small so the
                                     // claw and preload (11 in out) stay clear of the Goal next to the skills start
@@ -47,12 +48,18 @@ inline double kLiftDeg = 45.0;       // lift angle while calibrating: its back e
 inline double kLiftClearIn = 6.0;    // pull this far off the wall before the lift goes up or down
 inline int kTurns = 2;              // full turns for the IMU scale. 2 is enough: the squares are good to 0.3 deg in 720
 inline double kMaxBiasIn = 1.5;     // a bias bigger than this means something else was in the beam
-inline double kFlatIn = 0.25;       // after a square the tracking wheel must be within this of where the first square left it
+inline double kFlatIn = 2.5;        // after a square the tracking wheel must be within this of where the first square left it.
+                                    // 2.5 only catches a robot that never reached the wall. A second run read -1.31 after two turns,
+                                    // again flat (720.0): with one tracking wheel the odometry cannot see the robot slide sideways
+                                    // in a spin. A robot jammed crooked is caught by the two IMU scale measurements disagreeing.
+                                    // Was 0.25 (simulator). 16 Dec on the robot: +0.24 after one turn and -0.62 after two, with the
+                                    // robot flat on the wall both times (heading 719.9 of 720, the two IMU scales agreed to 0.03 %)
 inline double kClawMarginMm = 25.0; // claw sensor counts as "object in the claw" up to the preload reading plus this
 
 inline double imuScale[2] = {NAN, NAN};   // NAN = never measured, main.cpp's value is used
 inline double wheelOffset = NAN;          // tracking wheel, in right of the turning centre. NAN = main.cpp's value
 inline bool loaded = false;
+inline char lastFail[200] = "";             // why the last run() did not save, for the Brain screen. Empty = it saved
 
 inline void apply() {
     for (int i = 0; i < 2; ++i)
@@ -106,7 +113,7 @@ inline bool save() {
 // empty claw reads less than 10 mm more than the preload did, the sensor cannot tell the two
 // apart and the value is taken out again (grabs are then not checked, as before).
 inline void clawFromPreload() {
-    if (!std::isnan(rclaw::kSeesObjectMm)) return;
+    if (!rclaw::kSensorFitted || !std::isnan(rclaw::kSeesObjectMm)) return;
     int r[3];
     for (int i = 0; i < 3; ++i) { r[i] = rclaw::sensor().get(); pros::delay(20); }   // 3 readings, 60 ms
     std::sort(r, r + 3);
@@ -182,7 +189,10 @@ inline bool run() {
     const double back = localizer.kBackBumperIn;   // every square in here is on the FRAME: the lift is raised over the wall first
     if (std::isnan(back)) { std::printf("[cal] kBackBumperIn is not set\n"); return false; }
     std::printf("[cal] start\n");
+    lastFail[0] = 0;
+    double lastSquareY = NAN;   // where the tracking wheel put the robot at the last square, for the report
     const double oldScale[2] = {imuScale[0], imuScale[1]};
+    const double codeScale[2] = {imu.scale(0), imu.scale(1)};   // what main.cpp (or the SD card) had: a refused run goes back to it
     for (int i = 0; i < 2; ++i) imu.setScale(i, 1.0);   // measure the raw sensors
     detail::brakeMode(true);
     auto liftDown = [&] {
@@ -192,11 +202,13 @@ inline bool run() {
         dr4b::target() = NAN;   // back to the driver
     };
     auto fail = [&](const char* why) {
+        // taken before the lift comes down, so a lift that never got up shows where it stopped
+        std::snprintf(lastFail, sizeof lastFail, "%s\n (lift %.1f deg, squared at y %.2f, flat is %.2f)", why, dr4b::angle(), lastSquareY, back);
         liftDown();
         std::printf("[cal] FAILED, %s. Nothing saved\n", why);
         imuScale[0] = oldScale[0];
         imuScale[1] = oldScale[1];
-        for (int i = 0; i < 2; ++i) imu.setScale(i, std::isfinite(imuScale[i]) ? imuScale[i] : 1.0);
+        for (int i = 0; i < 2; ++i) imu.setScale(i, std::isfinite(imuScale[i]) ? imuScale[i] : codeScale[i]);
         localizer.pauseContinuous(false);
         detail::brakeMode(false);
         pros::c::controller_rumble(pros::E_CONTROLLER_MASTER, "---");
@@ -209,13 +221,20 @@ inline bool run() {
     // to 12 in behind the origin, so liftDown() pulls off the wall first.
     detail::driveOut(chassis.getPose().y + kLiftClearIn);
     dr4b::to(kLiftDeg);
-    if (!dr4b::waitSettled(2500) || !(dr4b::rearIn(dr4b::angle()) == 0.0)) return fail("the lift did not get above the wall top");
+    // 16 Dec: the lift stopped at 43.1 of 45 deg and never counted as settled (kTolDeg 0.75), so the run was
+    // refused though the lift was well above the wall (it clears from 34 deg). Only the clearance matters here.
+    dr4b::waitSettled(2500);
+    if (!(dr4b::rearIn(dr4b::angle()) == 0.0)) return fail("the lift did not get above the wall top");
     // Square on the wall and call that spot heading 0 (facing away from the wall), y = back.
     // flat: after a push, the tracking wheel has to be back where the first square left it. A robot
     // jammed on one corner stops short (0.6 in at 5 deg), and its turn count would be wrong.
     auto squareHome = [&](bool first) {
         detail::square();
-        const bool flat = first || std::fabs(chassis.getPose().y - back) < kFlatIn;
+        const arc::Pose sq = chassis.getPose();
+        lastSquareY = sq.y;
+        std::printf("[cal] squared: y %.2f (flat = %.2f +- %.2f), x %.2f, heading %.1f, IMU raw %.1f %.1f, wheel %.2f in\n", sq.y, back, kFlatIn,
+                    sq.x, sq.theta, imu.rawRotation(0), imu.rawRotation(1), verticalTrackingWheel.getDistanceTraveled());
+        const bool flat = first || std::fabs(sq.y - back) < kFlatIn;
         chassis.setPose(0, back, 0);
         return flat;
     };
@@ -226,7 +245,13 @@ inline bool run() {
         for (int i = 0; i < 2; ++i) raw[i] = imu.rawRotation(i);
         rolled = verticalTrackingWheel.getDistanceTraveled();
         detail::driveOut(back + kOutIn);
-        for (int k = 1; k <= 3 * n; ++k) chassis.turnToHeading(120.0f * (k % 3), {.timeout = 1200});
+        std::printf("[cal] out: y %.2f, heading %.1f\n", chassis.getPose().y, chassis.getPose().theta);
+        for (int k = 1; k <= 3 * n; ++k) {
+            chassis.turnToHeading(120.0f * (k % 3), {.timeout = 1200});
+            chassis.waitUntilDone();
+            const arc::Pose tp = chassis.getPose();
+            std::printf("[cal] turn %d to %d: heading %.1f, x %.2f y %.2f, IMU raw %.1f %.1f\n", k, 120 * (k % 3), tp.theta, tp.x, tp.y, imu.rawRotation(0), imu.rawRotation(1));
+        }
         if (!squareHome(false)) return false;
         for (int i = 0; i < 2; ++i) raw[i] = 360.0 * n / (imu.rawRotation(i) - raw[i]);   // raw[] now holds the scale
         // Wall to wall the robot has gone nowhere, so everything the tracking wheel rolled it
@@ -263,7 +288,8 @@ inline bool run() {
         DistanceMount& m = localizer.mounts[i];
         if (!m.dev || std::isnan(m.rightIn) || std::isnan(m.forwardIn)) continue;
         detail::driveOut(back + kOutIn);
-        chassis.turnToHeading(static_cast<float>(std::remainder(180.0 - m.angleDeg, 360.0)), {.timeout = 1500});
+        chassis.turnToHeading(static_cast<float>(std::remainder(180.0 - m.angleDeg, 360.0)), {.timeout = 3000});
+        chassis.waitUntilDone();
         pros::delay(250);
         // 32 readings (1 s). One reading is good to about 0.15 in, and the front sensor's offset sets the
         // gap at the Toggle, where the paddle's window is 0.5 in wide
@@ -278,20 +304,44 @@ inline bool run() {
         } else {
             ok = false;
             std::printf("[cal] distance sensor %d read %.2f in, expected %.2f, not used\n", i, read, pred);
+            const std::size_t n = std::strlen(lastFail);
+            std::snprintf(lastFail + n, sizeof lastFail - n, "%s read %.1f in, expected %.1f\n ", i == 0 ? "front" : i == 1 ? "left" : "right", read, pred);
         }
-        chassis.turnToHeading(0, {.timeout = 1500});
-        if (!squareHome(false)) ok = false;   // also leaves the robot where it started
+        // 16 Dec: 1.5 s was not enough for the half turn back from the front sensor at 54 % battery. The robot
+        // was still at 41 deg when it backed into the wall, jammed there, and the next sensors were measured
+        // from a wrong pose. So: more time, and stop at the first square that is not straight (the IMU scale
+        // is in use by now, so the heading at the wall has to read 0).
+        chassis.turnToHeading(0, {.timeout = 3000});
+        chassis.waitUntilDone();
+        const double before = std::remainder(chassis.getPose().theta, 360.0);
+        const bool flat = squareHome(false);   // also leaves the robot where it started
+        if (!flat || std::fabs(before) > 4.0) {
+            ok = false;
+            const std::size_t n = std::strlen(lastFail);
+            std::snprintf(lastFail + n, sizeof lastFail - n, "stopped after sensor %d: %.0f deg off going back to the wall\n ", i, before);
+            std::printf("[cal] stopped after sensor %d: heading %.1f going back to the wall, the sensors after it are not measured\n", i, before);
+            break;
+        }
     }
     liftDown();
     detail::square();   // back on the wall with the lift folded, as it started
     localizer.pauseContinuous(false);
     detail::brakeMode(false);
 
-    const bool saved = ok && save();
+    // 16 Dec: what was measured is saved even when a distance sensor was refused (it was all or nothing, and
+    // a blocked front sensor threw away good IMU scales). The refused sensor keeps the value it had.
+    const bool saved = save();
+    if (!saved) {
+        const std::size_t n = std::strlen(lastFail);
+        std::snprintf(lastFail + n, sizeof lastFail - n, "the SD card could not be written");
+    } else if (!ok) {
+        const std::size_t n = std::strlen(lastFail);
+        std::snprintf(lastFail + n, sizeof lastFail - n, "the rest is SAVED");
+    }
     (void)oldOffset;
     std::printf("[cal] IMU scale A %.4f B %.4f | tracking wheel offset %.3f in | distance bias front %.2f left %.2f right %.2f in | %s, %s\n",
                 imuScale[0], imuScale[1], wheelOffset, localizer.mounts[0].biasIn, localizer.mounts[1].biasIn, localizer.mounts[2].biasIn,
-                ok ? "all in range" : "A DISTANCE SENSOR WAS OUT OF RANGE", saved ? "saved to the SD card" : "NOT SAVED (no SD card, or not all in range)");
+                ok ? "all in range" : "A DISTANCE SENSOR WAS OUT OF RANGE", saved ? "saved to the SD card" : "NOT SAVED (no SD card)");
     pros::c::controller_rumble(pros::E_CONTROLLER_MASTER, ok && saved ? "." : "---");
     return ok;
 }

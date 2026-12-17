@@ -70,7 +70,7 @@ inline void dump() {
                 calib::imuScale[0], calib::imuScale[1], calib::wheelOffset,
                 localizer.mounts[0].biasIn, localizer.mounts[1].biasIn, localizer.mounts[2].biasIn);
     std::printf("[collect] now: lift M %.0f angle %.1f | dist front %.2f left %.2f right %.2f in | claw %d mm | heading %.1f x %.1f y %.1f | battery %.0f %%\n",
-                liftMotorDeg(), dr4b::angle(), inchesOf(frontDist), inchesOf(leftDist), inchesOf(rightDist), static_cast<int>(rclaw::sensor().get()),
+                liftMotorDeg(), dr4b::angle(), inchesOf(frontDist), inchesOf(leftDist), inchesOf(rightDist), static_cast<int>((rclaw::kSensorFitted ? rclaw::sensor().get() : 0)),
                 p.theta, p.x, p.y, pros::battery::get_capacity());
     std::printf("[collect] claw stop %.0f mm\n", rclaw::kDriverStopMm);
     std::printf("[collect] lift points (%d):", static_cast<int>(points.size()));
@@ -105,7 +105,7 @@ inline void run() {
         // With the self calibration switched off (calib::kSelfCalEnabled) A sets the claw stop distance
         // instead: press it with an object pulled fully in, the stop becomes that reading plus 15 mm.
         if (!calib::kSelfCalEnabled && controller.pressed(Button::A)) {
-            const int mm = rclaw::sensor().get();
+            const int mm = (rclaw::kSensorFitted ? rclaw::sensor().get() : 0);
             if (mm > 0 && mm < 500) {
                 rclaw::kDriverStopMm = mm + 15.0;
                 std::snprintf(note, sizeof note, "Claw stop = %.0f mm", rclaw::kDriverStopMm);
@@ -187,7 +187,7 @@ inline void run() {
         if (now - lastScreen > 200) {
             lastScreen = now;
             const arc::Pose p = chassis.getPose();
-            char buf[640];
+            char buf[900];
             std::snprintf(buf, sizeof buf,
                 "DATA COLLECT   SD card: %s   battery %.0f%%\n"
                 "A = set claw stop (object in)   Y = save lift   LEFT = undo\n"
@@ -203,9 +203,9 @@ inline void run() {
                 sdOk ? "yes" : "NO", pros::battery::get_capacity(),
                 liftMotorDeg(), dr4b::angle(),
                 inchesOf(frontDist), inchesOf(leftDist), inchesOf(rightDist),
-                static_cast<int>(rclaw::sensor().get()), rclaw::kDriverStopMm,
+                static_cast<int>((rclaw::kSensorFitted ? rclaw::sensor().get() : 0)), rclaw::kDriverStopMm,
                 p.theta, p.x, p.y,
-                calState == 1 ? "OK, saved" : calState == 2 ? "RAN, NOT SAVED (see terminal)" : calib::loaded ? "loaded from SD card" : "not run yet",
+                calState == 1 ? "OK, saved" : calState == 2 ? (calib::lastFail[0] ? calib::lastFail : "ran, NOT saved") : calib::loaded ? "loaded from SD card" : "not run yet",
                 calib::imuScale[0], calib::imuScale[1], calib::wheelOffset,
                 localizer.mounts[0].biasIn, localizer.mounts[1].biasIn, localizer.mounts[2].biasIn,
                 pick + 1, pointList().c_str(), note);
@@ -215,7 +215,7 @@ inline void run() {
         if (now - lastCtl > 150) {
             static int line = 0;
             lastCtl = now;
-            if (line == 0) controller.raw().print(0, 0, "M%4.0f C%3d stop%3.0f ", liftMotorDeg(), static_cast<int>(std::clamp<long>(rclaw::sensor().get(), 0, 999)), rclaw::kDriverStopMm);
+            if (line == 0) controller.raw().print(0, 0, "M%4.0f C%3d stop%3.0f ", liftMotorDeg(), static_cast<int>(std::clamp<long>((rclaw::kSensorFitted ? rclaw::sensor().get() : 0), 0, 999)), rclaw::kDriverStopMm);
             else if (line == 1) controller.raw().print(1, 0, "F%5.1f L%5.1f R%5.1f", inchesOf(frontDist), inchesOf(leftDist), inchesOf(rightDist));
             else controller.raw().print(2, 0, "%-19.19s", note[0] ? note : (calState == 1 ? "Cal saved" : "Cal: hold A 1s"));
             line = (line + 1) % 3;

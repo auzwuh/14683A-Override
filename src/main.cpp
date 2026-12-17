@@ -27,24 +27,28 @@ arc::MotorGroup leftDrive({-4, 2}, 600.0, 1.33);
 arc::MotorGroup rightDrive({11, -12}, 600.0, 1.33);
 
 // pros::Rotation horizontalEncoder(-15);
-pros::Rotation verticalEncoder(-13);  
+pros::Rotation verticalEncoder(13);   // was -13: it counted backwards (16 Dec, driving forward 3 ft read y -36.7)
 
 arc::MotorGroup liftMotors({7, -17}, 100.0, 1.0);
 arc::MotorGroup clawRollers({-15}, 200.0, 1.0);
-arc::MotorGroup toggleMotors({8, -14}, 200.0, 1.0);   // two 5.5W motors, 14 spins opposite to 8
-pros::Rotation liftRotation(6);
+arc::MotorGroup toggleMotors({-8, 14}, 200.0, 1.0);   // two 5.5W motors, 14 spins opposite to 8 (both flipped 16 Dec)
+int kClawOpenMs = 400;   // STARTING VALUE. How long the claw rollers run when Y goes down (TUNE until the claw is just open)
+pros::Rotation liftRotation(1);
 pros::Distance clawSensor(3);
-pros::Distance frontDist(1);   // PLACEHOLDER: port 8 now has a Toggle motor, real port not known
+pros::Distance frontDist(6);
 pros::Distance leftDist(9);
 pros::Distance rightDist(19);
 
 // Final CAD: both flat under the cross member, 2.0 in behind the traction axle (the robot origin)
 constexpr double kImuARightIn = -2.59, kImuAForwardIn = -2.00;
 constexpr double kImuBRightIn = 2.09, kImuBForwardIn = -2.00;
-arc::DualIMU imu(10, 20, {.scale = {1.0, 1.0}});
+// Scales MEASURED on the robot, 16 Dec (self calibration, 5 runs: A 1.0101 to 1.0111, B 1.0087 to 1.0092).
+// A saved calibration on the microSD card replaces them. They were 1.0, 1.0.
+arc::DualIMU imu(10, 20, {.scale = {1.0100, 1.0085}});
 
 
-arc::TrackingWheel verticalTrackingWheel(&verticalEncoder, 2.0, 0.364);
+// Offset MEASURED 16 Dec: -0.10 to -0.41 over 5 spins, mean -0.2 (noisy, but every one negative). CAD said +0.364.
+arc::TrackingWheel verticalTrackingWheel(&verticalEncoder, 2.0, -0.20);
 // arc::TrackingWheel horizontalTrackingWheel(&horizontalEncoder, 2.0, -2.469176);
 
 
@@ -145,10 +149,20 @@ void doNothing() {}
 robot::AutonRoutineList autonRoutines = {
     {"Do Nothing", static_cast<robot::AutonFunc>(Auton::doNothing)},
     {"Skills", static_cast<robot::AutonFunc>(skillsDr4b)},
+    // SAFE = one Pin (the preload) and the Toggle, no Cup pickup
+    {"Red 1 SAFE", static_cast<robot::AutonFunc>(Auton::matchRed1Safe)},
+    {"Red 2 SAFE", static_cast<robot::AutonFunc>(Auton::matchRed2Safe)},
+    {"Blue 1 SAFE", static_cast<robot::AutonFunc>(Auton::matchBlue1Safe)},
+    {"Blue 2 SAFE", static_cast<robot::AutonFunc>(Auton::matchBlue2Safe)},
     {"Red 1 (red wall)", static_cast<robot::AutonFunc>(Auton::matchRed1)},
     {"Red 2 (audience wall)", static_cast<robot::AutonFunc>(Auton::matchRed2)},
     {"Blue 1 (blue wall)", static_cast<robot::AutonFunc>(Auton::matchBlue1)},
     {"Blue 2 (far wall)", static_cast<robot::AutonFunc>(Auton::matchBlue2)},
+    // The two grey Short Goal corners: Toggle ONLY, the preload stays in the claw. Named wall first, then the wall beside it
+    {"BlueW by audience", static_cast<robot::AutonFunc>(Auton::matchCornerBlueWall)},
+    {"AudW by blue", static_cast<robot::AutonFunc>(Auton::matchCornerAudienceWall)},
+    {"RedW by far", static_cast<robot::AutonFunc>(Auton::matchCornerRedWall)},
+    {"FarW by red", static_cast<robot::AutonFunc>(Auton::matchCornerFarWall)},
     {"Red 1 + wall stack", static_cast<robot::AutonFunc>(Auton::matchRed1Wall)},
     {"Red 2 + wall stack", static_cast<robot::AutonFunc>(Auton::matchRed2Wall)},
     {"Blue 1 + wall stack", static_cast<robot::AutonFunc>(Auton::matchBlue1Wall)},
@@ -198,7 +212,7 @@ void initialize() {
     dr4b::zeroAtRest();  // lift must be resting on its bottom stop at power-on
     dr4b::computeRouteTargets();   // fills the Goal angles from the stacking model
     calib::load();   // IMU scales and distance sensor offsets the robot measured itself (auto_calib.hpp)
-    rclaw::sensor();  // wake the claw sensor now, autonomous() reads the preload through it straight away
+    if (rclaw::kSensorFitted) rclaw::sensor();  // wake the claw sensor now, autonomous() reads the preload through it straight away
 #ifndef COLLECT_MODE
     autonSelector.start();   // auton list on the Brain screen
 #endif
@@ -455,7 +469,7 @@ void opcontrol() {
             goingDown = false;
         }
         // Manual, both towers together. X up, B down, full power with no soft stops: the driver
-        // can run it all the way to either hard stop. Touching either one takes the lift back from the macro.
+         // can run it all the way to either hard stop. Touching either one takes the lift back from the macro.
         const int liftCmd = controller.holding(Button::X) ? 127 : controller.holding(Button::B) ? -127 : 0;
         if (liftCmd != 0) {
             dr4b::target() = NAN;
@@ -475,7 +489,7 @@ void opcontrol() {
         static std::uint32_t lastLiftPrint = 0;
         if (pros::millis() - lastLiftPrint > 250 && pros::millis() - lastPrint > 60) {
             controller.raw().print(1, 0, "M %4.0f A %4.1f C %3d  ", lift_ctrl::meanFinite(dr4b::motors().get_position_all()),
-                                   dr4b::angle(), static_cast<int>(std::clamp<long>(rclaw::sensor().get(), 0, 999)));
+                                   dr4b::angle(), rclaw::kSensorFitted ? static_cast<int>(std::clamp<long>(rclaw::sensor().get(), 0, 999)) : 0);
             lastLiftPrint = lastPrint = pros::millis();
         }
 
@@ -484,7 +498,10 @@ void opcontrol() {
         static std::uint32_t calHeldSince = 0;
         const bool calKeys = controller.raw().get_digital(pros::E_CONTROLLER_DIGITAL_LEFT) &&
                              controller.raw().get_digital(pros::E_CONTROLLER_DIGITAL_RIGHT);
-        if (!calib::kSelfCalEnabled || !calKeys || pros::competition::is_connected()) calHeldSince = 0;
+        // 16 Dec: OFF in this program for the competition, so two buttons held by accident in the pits cannot
+        // send the robot driving by itself. The Collect program (slot 2) still runs it, hold A there.
+        const bool selfCalHere = false;
+        if (!selfCalHere || !calib::kSelfCalEnabled || !calKeys || pros::competition::is_connected()) calHeldSince = 0;
         else if (calHeldSince == 0) calHeldSince = pros::millis();
         else if (pros::millis() - calHeldSince > 500) {
             calHeldSince = 0;
@@ -498,8 +515,13 @@ void opcontrol() {
         }
 
         // Roller claw. L1 pulls in until the claw sensor sees the object, then holds. L2 pushes out.
-        if (controller.holding(Button::L1) && !rclaw::driverHasObject()) rclaw::intake();
+        // Y: as it goes down the rollers run (the L1 way) for kClawOpenMs so the claw opens (the closed claw hits the wall before
+        // the paddle reaches the Toggle). Y held also spins the Toggle motors, below
+        static uint32_t clawOpenUntil = 0;
+        if (controller.pressed(Button::Y)) clawOpenUntil = pros::millis() + kClawOpenMs;
+        if (controller.holding(Button::L1) && !rclaw::driverHasObject()) { clawOpenUntil = 0; rclaw::intake(); }
         else if (controller.holding(Button::L2)) rclaw::motor().move_voltage(-12000);
+        else if (pros::millis() < clawOpenUntil) rclaw::motor().move_voltage(12000);   // opens the claw: the L1 direction (16 Dec, out was the wrong way)
         else rclaw::hold();
 
         // Toggle: both motors full power for as long as Y is held

@@ -527,29 +527,35 @@ inline void hold() {
 // opened it runs until it stops on its open stop, and that spot is the zero. From then on closing goes to exactly
 // kTravelDeg from it and no further. Until it has been opened once, closing is gentle and stops when it meets
 // something.
-inline double kTravelDeg = 106.0;    // motor deg, fully open -> as far as closing may go. Austin measured 98 to closed on an
-                                     // object. 17 Dec: 98 came out short after an auton because the zero had moved, so 8 deg of buffer
+inline double kTravelDeg = 129.0;    // motor deg, fully open -> as far as closing may go. Austin, 17 Dec: 98 measured at first,
+                                     // then 106, then 126 (too far), 110. With the zero now taken after the claw has settled
+                                     // on its open stop, 110 no longer gripped: 125, then 129
 inline int kOpenMv = 8000;           // opening, it ends on the open stop
 inline int kBlindCloseMv = 5000;     // closing before the open end is known
 inline bool homed = false;           // the open end has been found
 inline double openDeg = 0.0;         // counter value there
-inline std::uint32_t openSince = 0, closeSince = 0;
+inline std::uint32_t openSince = 0, closeSince = 0, stoppedAt = 0;
 inline double speedRpm() { return std::fabs(lift_ctrl::meanFinite(clawRollers.get_actual_velocity_all())); }
 // Call every loop while the claw should open. True once it is on its open stop.
 inline bool driveOpen() {
     closeSince = 0;
     if (openSince == 0) openSince = pros::millis();
-    if (pros::millis() - openSince > 200 && speedRpm() < 6.0) {
-        // 17 Dec: the zero only ever moves toward MORE open. After an auton it had moved the other way (the claw
-        // stopped short of its open stop once, on the object or on the 600 ms limit), and every close after that
-        // went too far. The real open stop is the most open the claw has ever been.
+    if (stoppedAt != 0 || (pros::millis() - openSince > 200 && speedRpm() < 6.0)) {
+        // On the stop. 17 Dec: the zero was taken while the motor was still pushing on the stop, where the claw is
+        // sprung a few degrees past where it sits at rest. Measured from the resting position the close then came
+        // out 102 deg and not 110. So: stop pushing, let it settle for 150 ms, THEN take the zero.
+        if (stoppedAt == 0) stoppedAt = pros::millis();
+        if (pros::millis() - stoppedAt < 150) { motor().move_voltage(0); return false; }   // no power, no hold: let it settle back
+        motor().brake();
+        // The zero only ever moves toward MORE open. After an auton it had moved the other way (the claw
+        // stopped short of its open stop once, on the object or on the time limit), and every close after that
+        // went too far. The real open stop is the most open the claw has rested at.
         const double p = motorDeg();
         if (!homed || p > openDeg) {
             std::printf("[claw] open stop at %.0f motor deg%s\n", p, homed ? " (was less open)" : "");
             openDeg = p;
         }
         homed = true;
-        motor().brake();
         return true;
     }
     motor().move_voltage(kOpenMv);
@@ -557,18 +563,34 @@ inline bool driveOpen() {
 }
 // Call every loop while the claw should close.
 inline void driveClose() {
-    openSince = 0;
-    if (homed) { motor().move_absolute(openDeg - kTravelDeg, 200); return; }   // the motor stops itself there
+    openSince = stoppedAt = 0;
+    if (homed) {
+        // Driven here, not left to the motor's own position hold: that one stopped 8 deg short against the grip
+        // (102 of 110, 17 Dec). Full power until 12 deg are left, then down to 3.5 V, and a hold once it is there.
+        const double left = motorDeg() - (openDeg - kTravelDeg);   // deg still to close
+        if (left <= 0.5) motor().brake();
+        else motor().move_voltage(-static_cast<int>(std::clamp(1000.0 * left, 3500.0, 12000.0)));
+        return;
+    }
     if (closeSince == 0) closeSince = pros::millis();
     if (pros::millis() - closeSince > 150 && speedRpm() < 8.0) motor().brake();
     else motor().move_voltage(-kBlindCloseMv);
 }
 // Neither: stay where it is
-inline void idle() { openSince = closeSince = 0; hold(); }
+inline void idle() { openSince = closeSince = stoppedAt = 0; hold(); }
+// Opens all the way and waits for it (at most maxMs). Leaves the open stop known, so every close after it is
+// measured from the real stop.
+inline void openFully(int maxMs = 900) {
+    openSince = stoppedAt = 0;
+    const auto end = pros::millis() + maxMs;
+    while (pros::millis() < end && !driveOpen()) pros::delay(10);
+    motor().brake();
+    openSince = stoppedAt = 0;
+}
 // Opens in the background, at most 900 ms
 inline void openInBackground() {
     pros::Task([] {
-        openSince = 0;
+        openSince = stoppedAt = 0;
         const auto end = pros::millis() + 900;
         while (pros::millis() < end && !driveOpen()) pros::delay(10);
         motor().brake();
@@ -596,7 +618,7 @@ inline bool confirmGrip(int timeoutMs) {
     const auto end = pros::millis() + timeoutMs;
     while (pros::millis() < end && !hasObject()) { driveClose(); pros::delay(10); }
     closeSince = 0;
-    if (!homed) hold();   // homed: the motor keeps holding the closed position
+    hold();
     const bool ok = hasObject();
     std::printf("[t %5.2f] grip %s\n", skills::elapsedMs() / 1000.0, ok ? "ok" : "NOT SEEN");
     return ok;

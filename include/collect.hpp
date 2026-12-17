@@ -181,7 +181,10 @@ inline void run() {
         else rclaw::idle();
         const auto [l, r] = drive_mix::mix(controller.raw().get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y),
                                            controller.raw().get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X));
-        chassis.tank(l, r);
+        static int lNow = 0, rNow = 0;
+        lNow = drive_mix::slew(lNow, l);
+        rNow = drive_mix::slew(rNow, r);
+        chassis.tank(lNow, rNow);
 
         // ---- Brain screen, 5 times a second
         if (now - lastScreen > 200) {

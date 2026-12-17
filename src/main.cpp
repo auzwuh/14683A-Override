@@ -447,15 +447,27 @@ void Auton::pidTest() {
 // Alliance Goal, back off, Toggle, off the wall. Pick the start the robot is on:
 //   Auton::matchRed1Safe (red wall)   Auton::matchRed2Safe (audience wall)   Auton::matchBlue1Safe (blue wall)   Auton::matchBlue2Safe (far wall)
 // nullptr = the Brain screen pick decides again.
-const robot::AutonFunc kRunThisAuton = Auton::matchRed2Safe;   // Austin, 17 Dec: red alliance, back on the audience wall
+// Austin, 17 Dec, next match: BLUE alliance, back on the audience wall. That is the blue wall / audience wall corner
+// (grey Short Goals with a Pin on them), so the preload stays in the claw and the routine is the Toggle only.
+// The match before was Auton::matchRed2Safe (red, audience wall).
+const robot::AutonFunc kRunThisAuton = Auton::matchCornerAudienceWall;
+
+// 17 Dec (Austin): when the whole routine is done the claw opens all the way. That finds its open stop, so the
+// driver's first close is the right number of degrees. Left alone when the robot still holds something (the grey
+// corner routes keep the preload), because opening would drop it.
+void clawOpenAfterAuton() {
+    if (skills::holding) { std::printf("[claw] still holding an object, not opened after the auton\n"); return; }
+    rclaw::openFully();
+}
 
 void autonomous() {
     quietOnField();
     calib::clawFromPreload();   // claw sensor value from the preload, when the code has none
 #ifndef SIM_REPO_DIR   // the simulator keeps picking its routine with SIM_AUTON
-    if (kRunThisAuton) { kRunThisAuton(); return; }
+    if (kRunThisAuton) { kRunThisAuton(); clawOpenAfterAuton(); return; }
 #endif
     autonSelector.runSelected(Auton::doNothing);   // picked on the Brain screen: skills or one of the four match starts
+    clawOpenAfterAuton();
 }
 
 #ifdef COLLECT_MODE
@@ -561,7 +573,10 @@ controller.raw().print(1, 0, "M%4.0f A%3.0f C%6.0f ", lift_ctrl::meanFinite(dr4b
         const auto [leftOutput, rightOutput] = drive_mix::mix(
             controller.raw().get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y),
             controller.raw().get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X));
-        chassis.tank(leftOutput, rightOutput);
+        static int leftNow = 0, rightNow = 0;   // what the drive is getting, ramped toward the sticks (drive_mix::slew)
+        leftNow = drive_mix::slew(leftNow, leftOutput);
+        rightNow = drive_mix::slew(rightNow, rightOutput);
+        chassis.tank(leftNow, rightNow);
 
         pros::delay(10);
     }

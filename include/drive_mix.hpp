@@ -4,16 +4,17 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <utility>
 
 namespace drive_mix {
 
 // Tuning knobs
 inline constexpr double kDeadband = 0.04;     // fraction of stick ignored around centre (about 5 of 127)
-inline constexpr double kThrottleExpo = 0.2;  // 0 = linear, 1 = cubic. Higher gives finer slow driving
+inline constexpr double kThrottleExpo = 0.35; // 0 = linear, 1 = cubic. Higher gives finer slow driving. Was 0.2 (17 Dec: smoother)
 // Nearly linear: equal stick travel gives equal extra turn, so the turn builds evenly
 // instead of staying soft and then kicking in near full stick (0.4 felt weak and uneven).
-inline constexpr double kTurnExpo = 0.1;      // higher gives finer small corrections, full stick is unchanged
+inline constexpr double kTurnExpo = 0.3;      // higher gives finer small corrections, full stick is unchanged. Was 0.1 (17 Dec: smoother)
 inline constexpr double kTurnScale = 1.0;     // overall turn authority. Lower = wider arcs, slower point turns
 // Who gives way when forward + turn ask for more than a side can do.
 // 0 = both shrink together (full speed full turn stops the inner wheel, turns slowly)
@@ -53,6 +54,16 @@ inline std::pair<int, int> mix(int rawThrottle, int rawTurn) {
     const double peak = std::max({1.0, std::fabs(l), std::fabs(r)});
     return {static_cast<int>(std::lround(127.0 * l / peak)),
             static_cast<int>(std::lround(127.0 * r / peak))};
+}
+
+// Smoothing (17 Dec, Austin at the competition: "a little more smooth"). Each side's power may only change this
+// much per 10 ms loop, so a slammed stick ramps instead of jumping. Speeding up 0 to full takes about 0.13 s,
+// slowing down about 0.06 s (stopping stays quick). 127 = no smoothing.
+inline constexpr int kSlewUp = 10, kSlewDown = 20;
+inline int slew(int prev, int target) {
+    const bool slowing = std::abs(target) < std::abs(prev) && (target == 0 || (target > 0) == (prev > 0));
+    const int step = slowing ? kSlewDown : kSlewUp;
+    return prev + std::clamp(target - prev, -step, step);
 }
 
 // Lift soft stops for driver control

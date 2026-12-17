@@ -222,7 +222,7 @@ constexpr double kSwayHz = 3.0, kSwayZeta = 0.15, kSwayFullRiseIn = 30.0;   // A
 // sprocket but no chain, 18T or paddle, so in the sim it spins free (the robot code also treats the two as not linked).
 constexpr double kPaddleAxisFwdIn = 7.628, kPaddleAxisUpIn = 13.004;   // 18T sprocket axis, on the right tower plates
 constexpr double kPaddleRightLoIn = 5.38, kPaddleRightHiIn = 7.41;     // the paddle occupies this band (right side only)
-constexpr double kPaddleLongIn = 1.847, kPaddleShortIn = 1.355;        // radius of its two ends about that axis
+constexpr double kPaddleLongIn = 3.5, kPaddleShortIn = 1.5;            // radius of its two ends about that axis. 17 Dec: the BUILT paddle, measured by Austin (CAD: 1.847 and 1.355)
 constexpr double kPaddleRatio = 18.0 / 8.0;      // motor turns per paddle turn (CAD tooth count; the CAD sprockets cannot mesh as drawn)
 constexpr double kPaddleCadDeg = 9.2;            // long end direction in the CAD pose (0 = forward, 90 = up): tip at forward 9.451, up 13.3
 constexpr double kPaddleParkDeg = 180.0;         // where the paddle starts: long end BACK, as skills_support.hpp tells the team to park it

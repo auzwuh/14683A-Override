@@ -838,7 +838,7 @@ struct PaddleView { double d, c; bool wall, prism; };   // paddle axis to the wa
 PaddleView paddleView() {
     double px, py; robotToWorld(kPaddleAxisFwdIn, 0.5 * (kPaddleRightLoIn + kPaddleRightHiIn), px, py);
     const double c = std::cos(body.th);
-    return {kHalf - py, c, !openFloor && c > 0.5 && kHalf - py < 3.0, std::fabs(px) <= 0.5 * kToggleLenIn};
+    return {kHalf - py, c, !openFloor && c > 0.5 && kHalf - py < kPaddleLongIn + 1.5, std::fabs(px) <= 0.5 * kToggleLenIn};   // was < 3.0, for the 1.85 in CAD paddle
 }
 // What end e (0 long, 1 short) of the paddle overlaps at paddle angle a: bit 1 the wall, bit 2 the Toggle
 int endHits(const PaddleView& v, double a, int e) {

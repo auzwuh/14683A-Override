@@ -426,8 +426,17 @@ void Auton::pidTest() {
     }
 }
 
+// 17 Dec: THE auton that runs, whatever the Brain screen shows. Start with the back on the wall, preload Pin onto the
+// Alliance Goal, back off, Toggle, off the wall. Pick the start the robot is on:
+//   Auton::matchRed1Safe (red wall)   Auton::matchRed2Safe (audience wall)   Auton::matchBlue1Safe (blue wall)   Auton::matchBlue2Safe (far wall)
+// nullptr = the Brain screen pick decides again.
+const robot::AutonFunc kRunThisAuton = Auton::matchRed2Safe;   // Austin, 17 Dec: red alliance, back on the audience wall
+
 void autonomous() {
     calib::clawFromPreload();   // claw sensor value from the preload, when the code has none
+#ifndef SIM_REPO_DIR   // the simulator keeps picking its routine with SIM_AUTON
+    if (kRunThisAuton) { kRunThisAuton(); return; }
+#endif
     autonSelector.runSelected(Auton::doNothing);   // picked on the Brain screen: skills or one of the four match starts
 }
 

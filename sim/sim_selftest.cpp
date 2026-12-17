@@ -456,7 +456,7 @@ void toggleChecks() {
     // what flip() does at each true gap, and from each paddle start angle (ASSUMED: one strike = one state)
     std::string out;
     // (the chain stops the rails at 0.78 in inside the Toggle's span, so the sweep starts there)
-    for (int g = 80; g <= 150; g += 5) {
+    for (int g = (int)std::lround(toggle::kGapIn * 100) - 60; g <= (int)std::lround(toggle::kGapIn * 100) + 80; g += 5) {   // around the gap the code stands at
         driveRaw(0, 0);
         worldTeleport(0, simcfg::kHalf - railIn - g / 100.0, 0);
         pros::delay(100);
